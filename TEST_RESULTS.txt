@@ -1,4 +1,4 @@
-VERIFICATION - LINK GRABBER WEB v6.7.0 / EXTENSION v1.12.0
+VERIFICATION - LINK GRABBER WEB v6.7.1 / EXTENSION v1.12.0
 3 December 2026 (IST)
 
 CURRENT RUN: 139 automated tests pass, no failures or skips.
@@ -9,8 +9,9 @@ New coverage:
 - Encrypted per-user profile persistence, masked reads, exact country/postal text,
   own-user isolation even during admin history selection, concurrent edit/clear
   guards and Mongo repository compare-and-set contracts.
-- Recognized test-PAN allowlist, encrypted demo-code reuse, changing a PAN needing
-  a new demo code, turning demo mode off removing the code, real-code rejection.
+- Private company sandbox PAN outside public provider lists is accepted in demo
+  mode, with encrypted code reuse and masked reads. Card/code format validation,
+  a fresh code after card changes, mode-off removal and non-demo code rejection.
 - Extension billing requires its own connection key as well as the capture key;
   wrong owner/key/revocation rejected. A console capture key alone is insufficient.
 - Personalized ZIP contains managedBilling and billingKey, not saved card values.
@@ -26,7 +27,7 @@ New coverage:
   tooltip preparation and existing checkpoint/wakeup regressions.
 
 VALIDATION LIMITS
-Browser launch failed because /usr/lib/chromium/chromium is absent. Current
+Browser launch remains unavailable: /usr/lib/chromium/chromium is absent. Current
 browser end-to-end suites, a native toolbar popup and real installation/permission
 prompts were not executed. DOM checks above use lightweight Node VM/API adapters,
 not a real browser. No production checkout, payment, subscription, cancellation,

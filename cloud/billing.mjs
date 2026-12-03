@@ -1,8 +1,6 @@
 import {createCipheriv,createDecipheriv,createHmac,hkdfSync,randomBytes,randomUUID,timingSafeEqual} from 'node:crypto';
 import {workflowSettings} from './workflow-settings.mjs';
 
-// Documented test PANs from Stripe and Adyen; never infer test status from a user label.
-export const TEST_CARD_NUMBERS=new Set(['4111111111111111','4242424242424242','5555555555554444','2223003122003222','4000056655665556','5200828282828210','5105105105105100','378282246310005','371449635398431','6011111111111117','6011000990139424','6011981111111113','3056930009020004','36227206271667','6555900000604105','3566002020360505','6200000000000005','6200000000000047','6205500000000000004','4000000000000002','4000000000009995','4000000000009987','4000000000009979','4000000000000069','4000000000000127','4000000000000119','4242424242424241','4000000000006975','4111111145551142','4111112014267661','4988438843884305','4166676667666746','4646464646464644','4444333322221111']);
 export const BILLING_FIELDS=['firstName','lastName','country','postalCode'];
 const failure=(message,status=400)=>Object.assign(new Error(message),{status});
 function master(secret){
@@ -41,7 +39,7 @@ export async function readBilling(repo,user,secret){
 }
 export async function saveBilling(repo,user,input,secret){
   const allowed=new Set([...BILLING_FIELDS,'checkoutOrigin','cardNumber','cardExpiry','cardSecurity','demoMode','revision']);
-  if(!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).some(key=>!allowed.has(key)))throw failure('Use the billing form fields only. Security codes can be saved only in demo mode for recognized test cards.');
+  if(!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).some(key=>!allowed.has(key)))throw failure('Use the billing form fields only. Test security codes can be saved only in demo mode.');
   const previous=await repo.billingProfile(user._id);
   if((input.revision||null)!==(previous?.revision||null))throw failure('Your saved details changed in another window. Reload them before saving.',409);
   const old=previous?open(previous,secret):{},value={};
@@ -62,11 +60,10 @@ export async function saveBilling(repo,user,input,secret){
   value.demoMode=input.demoMode===true;
   if(input.cardSecurity!==undefined&&typeof input.cardSecurity!=='string')throw failure('Enter a test security code of 3 or 4 digits.');
   if(value.demoMode){
-    if(!TEST_CARD_NUMBERS.has(value.cardNumber.replace(/[ -]/g,'')))throw failure('Saving a demo security code requires a recognized provider test card number. Use a listed demo card or turn off demo mode.');
     const sameCard=old.cardNumber?.replace(/[ -]/g,'')===value.cardNumber.replace(/[ -]/g,'');
     value.cardSecurity=input.cardSecurity||(old.demoMode&&sameCard?old.cardSecurity:'');
     if(!/^\d{3,4}$/.test(value.cardSecurity||''))throw failure('Enter a test security code of 3 or 4 digits for the demo card.');
-  }else if(input.cardSecurity)throw failure('Security codes can be saved only for recognized demo cards. Real-card codes are entered for one run in the extension.');
+  }else if(input.cardSecurity)throw failure('Test security codes can be saved only in demo mode. Other profiles enter the code for one run in the extension.');
   const record={_id:user._id,revision:randomUUID(),updatedAt:new Date().toISOString()};record.ciphertext=seal(value,record,secret);
   await currentUser(repo,user);await repo.saveBillingProfile(previous,record);
   return {profile:summary(value,record)};

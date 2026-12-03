@@ -65,7 +65,7 @@ test('wrong encryption keys or cross-owner ciphertext cannot expose or replace s
   assert.equal((await f.api('billing',f.alice.token)).profile.revision,saved.revision);
  }finally{if(other){other.closeAllConnections();await new Promise(r=>other.close(r));}await f.close();}
 });
-test('demo security codes persist encrypted only for recognized test cards and update without another extension download',async()=>{
+test('private sandbox card numbers save encrypted demo codes and update without another extension download',async()=>{
  const f=await fixture();try{
   const payload={...profile,demoMode:true,cardSecurity:'737'},saved=(await f.api('billing',f.alice.token,payload)).profile;
   assert.equal(saved.demoMode,true);assert.equal(saved.hasSavedTestSecurity,true);assert.equal(saved.cardSecurity,undefined);
@@ -75,9 +75,16 @@ test('demo security codes persist encrypted only for recognized test cards and u
   assert.equal((await f.api('extension/billing','',packet)).card.cardSecurity,'737');
   const edited=(await f.api('billing',f.alice.token,{...payload,cardSecurity:'456',revision:retained.revision})).profile;
   assert.equal((await f.api('extension/billing','',packet)).card.cardSecurity,'456');
-  assert.equal((await f.raw('billing',f.alice.token,{...payload,cardNumber:'1234567890123456',revision:edited.revision})).status,400);
-  assert.equal((await f.raw('billing',f.alice.token,{...payload,cardNumber:'4242424242424242',cardSecurity:'',revision:edited.revision})).status,400);
-  const plain=(await f.api('billing',f.alice.token,{...profile,demoMode:false,cardNumber:'',revision:edited.revision})).profile;assert.equal(plain.hasSavedTestSecurity,false);
+  const customNumber='1234567890123456',custom=(await f.api('billing',f.alice.token,{...payload,cardNumber:customNumber,revision:edited.revision})).profile;
+  const customDetails=await f.api('extension/billing','',packet);assert.equal(customDetails.card.cardNumber,customNumber);assert.equal(customDetails.card.cardSecurity,'737');
+  assert.equal(custom.cardLast4,'3456');assert.equal(custom.cardNumber,undefined);assert.equal(custom.cardSecurity,undefined);
+  assert(!JSON.stringify(await f.repo.billingProfile(f.alice.id)).includes(customNumber));
+  const kept=(await f.api('billing',f.alice.token,{...payload,cardNumber:'',cardSecurity:'',revision:custom.revision})).profile;
+  assert.equal((await f.api('extension/billing','',packet)).card.cardSecurity,'737');
+  assert.equal((await f.raw('billing',f.alice.token,{...payload,cardNumber:'4242424242424242',cardSecurity:'',revision:kept.revision})).status,400);
+  for(const extra of [{cardNumber:'123X567890123456'},{cardSecurity:'12'},{cardSecurity:'12x'},{cardSecurity:'12345'},{demoMode:'true'}])assert.equal((await f.raw('billing',f.alice.token,{...payload,revision:kept.revision,...extra})).status,400);
+  assert.equal((await f.raw('billing',f.alice.token,{...payload,demoMode:false,revision:kept.revision})).status,400);
+  const plain=(await f.api('billing',f.alice.token,{...profile,demoMode:false,cardNumber:'',revision:kept.revision})).profile;assert.equal(plain.hasSavedTestSecurity,false);
   assert.equal((await f.api('extension/billing','',packet)).card.cardSecurity,undefined);
  }finally{await f.close();}
 });

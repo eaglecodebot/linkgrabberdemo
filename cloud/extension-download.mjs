@@ -34,7 +34,8 @@ Buttons: Trial | Grab Links | Cancel & Refund.
 TRIAL DETAILS
 Log in to your Link Grabber web panel and open Your Trial billing details.
 Save your first name, last name, card number, expiry, country and postal code.
-Demo mode also saves a test security code for recognized provider test cards.
+Demo mode also saves a test security code for your company sandbox-only cards.
+No public provider card-number list is required.
 Trial fetches your latest details automatically, including the saved demo code.
 Other profiles ask for a security code in the popup for each new Trial run.
 Edits apply on the next fresh Trial start; no new ZIP is needed for profile edits.

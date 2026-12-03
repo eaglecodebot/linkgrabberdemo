@@ -1,4 +1,4 @@
-SAVED USER TRIAL DETAILS - v6.7.0 / EXTENSION v1.12.0
+SAVED USER TRIAL DETAILS - v6.7.1 / EXTENSION v1.12.0
 3 December 2026 (IST)
 
 SET UP
@@ -14,24 +14,22 @@ where your details may be entered. Review any new origin before saving it.
 The supplied workflow accepts its verified LinkedIn payment frame as configured.
 
 DEMO SECURITY CODE
-Leave Demo/test card checked when using recognized provider test card numbers.
-Examples: 4242 4242 4242 4242, 4111 1111 1111 1111, 5555 5555 5555 4444.
-Enter a future expiry and a 3- or 4-digit test security code, then Save details.
-Trial retrieves and fills all saved demo fields, including that code. Closing or
-restarting the browser does not erase the encrypted server profile. Changing the
-card number requires entering its new test security code. These numbers are for
-provider test environments, not a promise of acceptance on a live website.
-Official reference lists:
-https://docs.stripe.com/testing
-https://docs.adyen.com/development-resources/test-cards-and-credentials/test-card-numbers/
+Leave Demo/test card checked for your company's sandbox-only test cards.
+There is no fixed card-number list and no provider-specific approval step.
+Enter the card number (12-19 digits), expiry and a 3- or 4-digit test security
+code, then Save details. The app does not verify whether a card is a sandbox
+card; this mode is for non-chargeable test numbers, not real payment cards.
+Trial retrieves and fills all saved demo fields, including that code. Closing
+or restarting the browser does not erase the encrypted server profile.
+Changing the card number requires entering its new test security code.
 
-For a non-demo profile, uncheck Demo/test card. A real-card security code is not
-saved; the extension asks for one per Trial run. Turning demo mode off removes
-any previously stored demo code. Unrecognized test PANs cannot save a security
-code. Do not put real security codes into a demo profile.
+For a non-demo profile, uncheck Demo/test card. Its security code is not saved;
+the extension asks for one per Trial run. Turning demo mode off removes any
+previously stored test security code.
 
 REUSE AND EDIT
-Download/reload your personalized v1.12.0 extension once after this deployment.
+Users already on v1.12.0 do not redownload for this server/panel patch. Users
+on older versions download/reload their personalized v1.12.0 extension once.
 The next fresh Trial run fetches your current profile. Later field edits need
 no extension download or script regeneration. A saved change in another window
 is protected by a revision check; Reload saved before retrying a stale edit.

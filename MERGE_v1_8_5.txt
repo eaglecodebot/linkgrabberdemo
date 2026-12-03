@@ -1,4 +1,4 @@
-PRIVATE WORKFLOW v1.8.5 MERGE - LINK GRABBER WEB v6.7.0
+PRIVATE WORKFLOW v1.8.5 MERGE - LINK GRABBER WEB v6.7.1
 Source: Private_Workflow_Extension_v1_8_5(1).zip
 Combined extension: 1.12.0
 
