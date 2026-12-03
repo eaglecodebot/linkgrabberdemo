@@ -1,0 +1,24 @@
+PRIVATE WORKFLOW v1.8.5 MERGE - LINK GRABBER WEB v6.7.0
+Source: Private_Workflow_Extension_v1_8_5(1).zip
+Combined extension: 1.12.0
+
+engine.js and workflow.json retain the supplied v1.8.5 bytes. The supplied
+content.js is retained except that Stop clears held card task values. shared.js
+keeps the existing guard preventing historical local URLs from overriding admin
+URLs. The new card input tests and historical UPI browser-test fixture are kept.
+
+The supplied background card/payment-frame recovery, updated Other/survey
+selectors and repeated tooltip preparation are merged with the existing Grab
+Links controls, admin workflow URLs/Trial alternates and per-user connections.
+Popup preserves Trial | Grab Links | Cancel & Refund and colored capture status.
+Managed Trial profiles load from the panel instead of local Settings. The popup
+uses only a masked summary; demo codes load in the worker and autofill directly.
+Legacy unmanaged fixtures continue exercising upstream card input behavior.
+
+New server endpoints: authenticated own-profile GET/POST /api/billing and POST
+/api/billing/clear; extension-only POST /api/extension/billing additionally
+requires its separate per-user billing connection key. New MongoDB collection:
+billing_profiles. Existing key reused through purpose-separated derivation.
+No dependency changes; only app/extension versions changed in package metadata.
+
+Verification: see TEST_RESULTS.txt. Installation: see BILLING_SETUP.txt.

@@ -1,3 +1,4 @@
+import {readBilling,saveBilling,clearBilling,extensionBilling} from './billing.mjs';
 import {serviceCatalog,inferService,changeService} from './services.mjs';
 import {workflowSettings,cleanWorkflowSettings} from './workflow-settings.mjs';
 import {extensionReleaseStatus,currentReleaseId} from './extension-release.mjs';
@@ -9,7 +10,7 @@ import { readFileSync } from 'node:fs';
 import { passwordHash, verifyPassword, username, safeUser, hashToken, ownerFor } from './auth.mjs';
 import { matchRewardLink, indianFilename, exportTitle } from '../src/decode.mjs';
 import { exportFormat, exportWorksheets, excelBuffer, sendExcel } from './excel-export.mjs';
-import { acceptCapture, createCaptureScript, readCaptureScript, captureScriptStatus, revocation, captureConfiguration, extensionConfiguration, extensionWorkflowConfiguration, cleanSettings, captureSettings } from './capture.mjs';
+import { acceptCapture, createCaptureScript, readCaptureScript, captureScriptStatus, revocation, captureConfiguration, extensionConfiguration, extensionWorkflowConfiguration, extensionUser, cleanSettings, captureSettings } from './capture.mjs';
 
 const text = (value, size = 1000) => String(value || '').slice(0, size);
 function validateLink(row, ownerId, rules) {
@@ -53,7 +54,7 @@ export function createApp(repo, { publicOrigin = '', trustProxy = false, scriptS
     res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'");
     const path = new URL(req.url, 'http://localhost'), route = path.pathname, params = Object.fromEntries(path.searchParams);
     try {
-      if (['/api/capture','/api/capture-config','/api/extension/config','/api/extension/capture','/api/extension/workflow'].includes(route)) {
+      if (['/api/capture','/api/capture-config','/api/extension/config','/api/extension/capture','/api/extension/workflow','/api/extension/billing'].includes(route)) {
         const extension=route.startsWith('/api/extension/');
         const origin = req.headers.origin;
         if (origin && extension) {
@@ -76,6 +77,7 @@ export function createApp(repo, { publicOrigin = '', trustProxy = false, scriptS
         const limit=captureAttempts.get(key)||{count:0,until:now+60000};
         if(++limit.count>60)return send(res,{error:'Too many captures. Wait one minute.'},429);captureAttempts.set(key,limit);
         const panelOrigin=publicOrigin||'http://'+req.headers.host;
+        if(extension&&route.endsWith('/billing'))return send(res,await extensionBilling(repo,await extensionUser(repo,b),b,scriptSecret));
         if(extension&&route.endsWith('/workflow'))return send(res,await extensionWorkflowConfiguration(repo,b));
         if(extension)return route.endsWith('/config')?send(res,await extensionConfiguration(repo,b)):send(res,{result:await acceptCapture(repo,b,undefined,panelOrigin)});
         return route === '/api/capture-config' ? send(res,await captureConfiguration(repo,b,origin,panelOrigin)) : send(res,{result:await acceptCapture(repo,b,origin,panelOrigin)});
@@ -100,6 +102,9 @@ export function createApp(repo, { publicOrigin = '', trustProxy = false, scriptS
       }
       if (route.startsWith('/api/')) {
         const { user, tokenHash } = await authenticate(req);
+        if(req.method==='GET'&&route==='/api/billing')return send(res,await readBilling(repo,user,scriptSecret));
+        if(req.method==='POST'&&route==='/api/billing')return send(res,await saveBilling(repo,user,await body(req),scriptSecret));
+        if(req.method==='POST'&&route==='/api/billing/clear')return send(res,await clearBilling(repo,user,await body(req)));
         if(req.method==='GET'&&route==='/api/extension-download') {
           const {buffer,filename,release}=await extensionDownload(repo,user,publicOrigin||'http://'+req.headers.host,scriptSecret);
           res.writeHead(200,{'Content-Type':'application/zip','Content-Disposition':`attachment; filename="${filename}"`,'Content-Length':buffer.length,'X-Extension-Release':release.id});return res.end(buffer);

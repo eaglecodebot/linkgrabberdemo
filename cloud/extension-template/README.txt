@@ -1,3 +1,55 @@
+LINK GRABBER WEB v6.7.0 / COMBINED EXTENSION v1.12.0
+3 December 2026 (IST)
+
+PRIVATE WORKFLOW v1.8.5 + SAVED USER TRIAL DETAILS
+Merged the supplied v1.8.5 card checkout workflow while preserving Trial |
+Grab Links | Cancel & Refund, private connections, admin URLs/alternates,
+dynamic capture services and colored capture notifications.
+
+Each user saves first name, last name, card number, expiry, country and postal
+code under Your Trial billing details in their own web panel. Demo mode also
+saves and autofills the test security code for recognized provider test cards.
+Details are loaded at each fresh Trial start and reused until edited or cleared.
+Profile edits do not require another extension download or script regeneration.
+See BILLING_SETUP.txt for setup, test-card restrictions and the trust boundary.
+
+DEPLOY AND UPDATE ONCE
+1. Replace ALL project files in GitHub and redeploy Railway. Hard refresh panel.
+2. Users save their own Trial profile in the panel. Admin history selection does
+   not select or edit that user's billing profile; each login manages its own.
+3. Stop any active workflow. Download your personal extension v1.12.0.
+4. Replace files in the SAME installed extension folder and press Reload on
+   chrome://extensions. Refresh already-open website tabs. Start a fresh Trial.
+5. Existing active console scripts remain valid. Regenerate only if the panel
+   says the connection was revoked or the older console matcher needs updating.
+
+NO NEW ENV VARIABLES
+Keep the existing MongoDB database and SCRIPT_ENCRYPTION_KEY unchanged.
+The existing key now also protects encrypted billing_profiles records.
+This collection is created automatically; no database reset/migration is needed.
+The extension update uses the existing per-account release notice/download card.
+
+SECURITY AND DEMO SCOPE
+Profile fields are encrypted with AES-256-GCM and a purpose-separated key.
+The panel reads only a masked card summary. Personal extension ZIPs contain
+connection keys, not profile values; keep those ZIPs and installed folders private.
+The connection can retrieve the owner's profile without a panel login so treat
+it as sensitive. Password changes, access disablement and script revocation
+invalidate it. Real-card security codes are never stored in MongoDB and must be
+entered for one Trial run. Only recognized provider test PANs can retain a demo
+security code. Test numbers are for test environments; live acceptance is not
+promised. The checkout origin is pinned in each saved profile.
+
+CURRENT VERIFICATION
+139 automated checks pass: 72 API/repository/panel/popup/controller checks and
+67 upstream workflow/checkpoint/card-input checks. Browser launch is unavailable
+here because /usr/lib/chromium/chromium is missing. No current browser end-to-end,
+native extension, live checkout, payment, cancellation or refund result is claimed.
+See TEST_RESULTS.txt and MERGE_v1_8_5.txt for details.
+
+HISTORICAL RELEASE NOTES BELOW (older workflows/settings may differ)
+=================================================================
+
 LINK GRABBER WEB v6.6.1 / COMBINED EXTENSION v1.11.1
 11 November 2026 (IST)
 

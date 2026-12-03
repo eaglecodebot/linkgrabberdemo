@@ -1,4 +1,6 @@
 const $ = id => document.getElementById(id);
+let billingRevision=null;
+const billingIds={firstName:'billing-first-name',lastName:'billing-last-name',country:'billing-country',postalCode:'billing-postal',checkoutOrigin:'billing-checkout-origin',cardExpiry:'billing-card-expiry'};
 let token = sessionStorage.getItem('lg-cloud-token') || '', me = null, users = [], refreshVersion = 0, scriptRequest = 0, scriptMutation = false, displayedScriptId = '';
 let catalogRevision=-1,serviceDraft=null,scriptUpdateNotice='';
 let noticeTimer=null,noticeDuration=4000,backgroundError='',extensionState=null,captureActive=false,extensionRefresh=null,extensionDownloading=false;
@@ -27,7 +29,7 @@ async function request(path, data) {
 }
 async function api(path,data){return (await request(path,data)).json();}
 function clearScript(){captureActive=false;$('download-extension').disabled=true;displayedScriptId='';$('console-script').value='';$('script-area').hidden=true;$('script-area').open=false;$('generate-script').hidden=true;$('download-extension').hidden=true;$('revoke-scripts').hidden=true;if(me)sessionStorage.removeItem('lg-web-script:'+me.id);}
-function signOut() {catalogRevision=-1;scriptUpdateNotice='';extensionRefresh=null;extensionState=null;$('extension-update').hidden=true;scriptRequest++;clearScript();$('script-status').hidden=false;$('script-status-title').textContent='Checking script…';$('script-status-reason').textContent='';$('regenerate-script').hidden=true;$('retry-script-status').hidden=true;token='';me=null;refreshVersion++;sections.reset();$('exports').replaceChildren();sessionStorage.removeItem('lg-cloud-token');$('workspace').hidden=true;$('login-card').hidden=false;$('auth-loading').hidden=true;$('logout').hidden=true;}
+function signOut() {clearBillingInputs();catalogRevision=-1;scriptUpdateNotice='';extensionRefresh=null;extensionState=null;$('extension-update').hidden=true;scriptRequest++;clearScript();$('script-status').hidden=false;$('script-status-title').textContent='Checking script…';$('script-status-reason').textContent='';$('regenerate-script').hidden=true;$('retry-script-status').hidden=true;token='';me=null;refreshVersion++;sections.reset();$('exports').replaceChildren();sessionStorage.removeItem('lg-cloud-token');$('workspace').hidden=true;$('login-card').hidden=false;$('auth-loading').hidden=true;$('logout').hidden=true;}
 function renderScriptStatus(status){
  const active=status.status==='active',extensionAllowed=active||status.extensionAllowed;captureActive=extensionAllowed;$('download-extension').disabled=!active||extensionDownloading;
  $('script-status').hidden=active;$('retry-script-status').hidden=true;
@@ -96,6 +98,8 @@ async function enter() {
  $('login-card').hidden=true; $('auth-loading').hidden=true; $('workspace').hidden=false; $('logout').hidden=false;
  $('welcome').textContent='Signed in as '+me.name;
  $('capture-owner').textContent='Saving to: '+me.username;
+ $('billing-owner').textContent='Saved for: '+me.username;
+ await loadBilling().catch(e=>{$('billing-state').textContent=e.message;});
  $('admin').hidden=me.role!=='admin'; $('history-user').hidden=me.role!=='admin';
  renderSettings((await api('settings')).settings,true);
  if(me.role==='admin'){renderWorkflowSettings((await api('workflow-settings')).workflowUrls);await loadServiceCatalog();}
@@ -254,3 +258,28 @@ $('service-form').onsubmit=run(async()=>{
 });
 for(const id of ['service-name','service-sample'])$(id).oninput=()=>{serviceDraft=null;$('service-preview').hidden=true;};
 $('add-service').onclick=run(async()=>{if(!serviceDraft)throw new Error('Preview the service first.');await modifyService('add',serviceDraft.name);});
+
+function clearBillingInputs(){billingRevision=null;for(const id of [...Object.values(billingIds),'billing-card-number','billing-test-security'])$(id).value='';$('billing-clear').hidden=true;$('billing-state').textContent='Loading your saved profile…';}
+function renderBilling(profile){
+ billingRevision=profile.revision;
+ for(const [field,id] of Object.entries(billingIds))$(id).value=profile[field]||'';
+ $('billing-card-number').value='';$('billing-test-security').value='';$('billing-demo').checked=profile.configured?!!profile.demoMode:true;
+ $('billing-test-security').disabled=!$('billing-demo').checked;
+ $('billing-test-security').placeholder=profile.hasSavedTestSecurity?'Leave blank to keep the saved demo code':'Enter the test security code';
+ $('billing-clear').hidden=!profile.configured;
+ $('billing-state').textContent=profile.configured?'Saved card ending '+profile.cardLast4+' · last updated '+date(profile.updatedAt):'No billing profile saved yet.';
+}
+async function loadBilling(){
+ const session=token,data=await api('billing');if(session!==token||!me)return;
+ renderBilling(data.profile);
+ if(!data.profile.checkoutOrigin){try{const {workflowUrls}=await api('workflow-settings');if(session===token&&me&&workflowUrls.startUrl)$('billing-checkout-origin').value=new URL(workflowUrls.startUrl).origin;}catch{}}
+}
+$('billing-form').onsubmit=run(async()=>{
+ const session=token,payload=Object.fromEntries(Object.entries(billingIds).map(([field,id])=>[field,$(id).value]));payload.cardNumber=$('billing-card-number').value;payload.revision=billingRevision;payload.demoMode=$('billing-demo').checked;if(payload.demoMode)payload.cardSecurity=$('billing-test-security').value;
+ const data=await api('billing',payload);if(session!==token||!me)return;
+ renderBilling(data.profile);note('Your billing details are saved. The next Trial run uses them automatically.','success');
+});
+$('billing-reload').onclick=run(loadBilling);
+$('billing-clear').onclick=run(async()=>{const session=token,data=await api('billing/clear',{revision:billingRevision});if(session===token&&me){renderBilling(data.profile);note('Your saved billing profile was cleared.','success');}});
+
+$('billing-demo').onchange=()=>{$('billing-test-security').disabled=!$('billing-demo').checked;if(!$('billing-demo').checked)$('billing-test-security').value='';};

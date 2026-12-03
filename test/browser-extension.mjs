@@ -45,6 +45,10 @@ try{
   const download=await raw('extension-download',auth.token);assert.equal(download.status,200);const zip=await JSZip.loadAsync(await download.arrayBuffer());
   for(const entry of Object.values(zip.files)){if(entry.dir)continue;await writeFile(join(directory,entry.name),await entry.async('nodebuffer'));}
   const connection=JSON.parse(await readFile(join(directory,'capture-connection.json'),'utf8'));
+  // This HTTP fixture tests capture/URL navigation, not a payment flow. Card checkout
+  // and managed billing use the real v1.8.5 Node/DOM/message tests.
+  const installed=JSON.parse(await readFile(join(directory,'workflow.json'),'utf8')),legacy=JSON.parse(await readFile(new URL('../cloud/extension-template/tests/fixtures/upi-workflow.json',import.meta.url),'utf8'));
+  await writeFile(join(directory,'workflow.json'),JSON.stringify({...legacy,...installed,steps:legacy.steps,step2Steps:legacy.step2Steps,managedBilling:false}));
   browser=await puppeteer.launch({executablePath:process.env.CHROME_PATH,headless:true,args:process.env.TEST_NO_SANDBOX==='1'?['--no-sandbox']:[]});
   const website=await browser.newPage();await website.goto('about:blank');
   let nextId=1,activeId=1;const tabs=new Map([[1,website]]),store={settings:{startUrl:sourceOrigin+'/stale-local',step2StartUrl:sourceOrigin+'/stale-cancel',step2SecondUrl:sourceOrigin+'/stale-refund',managedWorkflowUrls:false,trialAlternateUrls:[sourceOrigin+'/stale-alternate']}},grants=new Set(JSON.parse(await readFile(join(directory,'manifest.json'),'utf8')).host_permissions),updates=[];
@@ -52,7 +56,7 @@ try{
   let popup;
   const list=()=>[...tabs].filter(([,p])=>!p.isClosed()).map(([id,p])=>({id,url:p.url(),active:id===activeId,status:'complete',windowId:1}));
   globalThis.chrome={
-    runtime:{id,getURL:file=>extensionOrigin+'/'+file,getManifest:()=>({version:'1.11.1'}),onMessage:event(),onStartup:event(),onInstalled:event()},
+    runtime:{id,getURL:file=>extensionOrigin+'/'+file,getManifest:()=>({version:'1.12.0'}),onMessage:event(),onStartup:event(),onInstalled:event()},
     storage:{local:{get:async key=>({[key]:structuredClone(store[key])}),set:async data=>{const changes={};for(const [k,v] of Object.entries(data)){changes[k]={newValue:v};store[k]=structuredClone(v);}if(popup&&!popup.isClosed())await popup.evaluate(changes=>{for(const fn of globalThis.__storageListeners||[])fn(changes,'local');},changes);},remove:async key=>{delete store[key];},setAccessLevel:async()=>{}}},
     permissions:{contains:async({origins})=>origins.every(o=>grants.has(o))},
     action:{setBadgeText:async()=>{},setBadgeBackgroundColor:async()=>{}},alarms:{create:async()=>{},clear:async()=>{},onAlarm:event()},
@@ -128,7 +132,7 @@ try{
   // The web panel exposes an actual personalized ZIP download beside Copy.
   const panel=await browser.newPage();await panel.goto(origin);await panel.evaluate(token=>sessionStorage.setItem('lg-cloud-token',token),auth.token);await panel.reload();await panel.waitForFunction(()=>!document.querySelector('#regenerate-script').hidden);assert.equal(await panel.$eval('#download-extension',n=>n.hidden),true);
   await panel.click('#regenerate-script');await panel.waitForFunction(()=>!document.querySelector('#download-extension').hidden);
-  const session=await panel.createCDPSession();await session.send('Browser.setDownloadBehavior',{behavior:'allow',downloadPath:directory});await panel.click('#download-extension');const downloaded=join(directory,'Private_Workflow_alice_v1_11_1.zip');await wait(async()=>{try{return(await readFile(downloaded)).length>0;}catch{return false;}},'web panel ZIP download');const refreshedZip=await JSZip.loadAsync(await readFile(downloaded));const refreshed=JSON.parse(await refreshedZip.file('capture-connection.json').async('string'));assert.equal(refreshed.username,'alice');assert.notEqual(refreshed.captureKey,connection.captureKey);
+  const session=await panel.createCDPSession();await session.send('Browser.setDownloadBehavior',{behavior:'allow',downloadPath:directory});await panel.click('#download-extension');const downloaded=join(directory,'Private_Workflow_alice_v1_12_0.zip');await wait(async()=>{try{return(await readFile(downloaded)).length>0;}catch{return false;}},'web panel ZIP download');const refreshedZip=await JSZip.loadAsync(await readFile(downloaded));const refreshed=JSON.parse(await refreshedZip.file('capture-connection.json').async('string'));assert.equal(refreshed.username,'alice');assert.notEqual(refreshed.captureKey,connection.captureKey);
   await wait(()=>panel.$eval('#extension-update',n=>n.hidden),'update card cleared after confirmed download');await panel.reload();await panel.waitForFunction(()=>!document.querySelector('#workspace').hidden&&document.querySelector('#download-extension').hidden===false);assert.equal(await panel.$eval('#extension-update',n=>n.hidden),true);assert.equal(await panel.$eval('#notice',n=>n.hidden),true);
 
   console.log(JSON.stringify({result:'PASS',adapter:'chrome.* test double, real Chromium DOM/network/UI',openAndSaveMs,buttonOrder:true,blankTabNavigation:true,existingTabReuse:true,duplicates:true,noLinks:true,liveAdminSettings:true,webpageCannotStart:true,revocation:true,ownerIsolation:true,panelPersonalizedZipDownload:true,adminUrlsOverrideOldLocalSettings:true,workflowStartFetchesLatest:true,managedOptionsReadOnly:true,dynamicServiceWithoutExtensionDownload:true,customServiceDuplicates:true,adminOnlyTrialAlternates:true,liveAlternateReuseAndClearing:true,updateCardClearsAndDoesNotRepeat:true,newAdminHostPermissionRetry:true},null,2));

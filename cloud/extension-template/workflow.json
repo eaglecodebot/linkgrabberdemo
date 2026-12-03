@@ -4,69 +4,42 @@
   "step2StartUrl": "",
   "step2SecondUrl": "",
   "additionalOrigins": [],
+  "trialCheckoutOrigin": "",
+  "trialBilling": {
+    "firstName": "",
+    "lastName": "",
+    "country": "",
+    "postalCode": ""
+  },
   "stepTimeoutSeconds": 120,
   "settleMilliseconds": 200,
-  "pincodeMode": "random",
-  "pincode": "",
-  "delhiPincodes": [
-    "110001",
-    "110002",
-    "110003",
-    "110004",
-    "110005",
-    "110006",
-    "110007",
-    "110008",
-    "110010",
-    "110011",
-    "110012",
-    "110013",
-    "110014",
-    "110015",
-    "110016",
-    "110017",
-    "110018",
-    "110019",
-    "110020",
-    "110021",
-    "110022",
-    "110023",
-    "110024",
-    "110025",
-    "110026",
-    "110027",
-    "110028",
-    "110029",
-    "110030",
-    "110031",
-    "110032",
-    "110033",
-    "110034",
-    "110035",
-    "110036",
-    "110037",
-    "110038",
-    "110039",
-    "110040",
-    "110041",
-    "110042",
-    "110043",
-    "110044",
-    "110045",
-    "110046",
-    "110047",
-    "110048",
-    "110049",
-    "110051",
-    "110052",
-    "110053",
-    "110054",
-    "110055",
-    "110056",
-    "110057",
-    "110058"
-  ],
-  "pincodeSelector": "",
+  "workflowRevision": 20,
+  "trialChatTooltip": {
+    "id": "dismiss-chat-tooltip",
+    "title": "Dismiss chat tooltip",
+    "action": "click",
+    "context": [],
+    "locators": [
+      {
+        "css": "button[checkout-virtual-chat-assistant-contextual-dialog-dismiss-button], button.checkout-virtual-chat-assistant__contextual-dialog-dismiss-button"
+      },
+      {
+        "css": "button.chat-button__tooltip-dismiss"
+      },
+      {
+        "css": "button[aria-label=\"Dismiss chat tooltip\"]"
+      },
+      {
+        "css": "button",
+        "text": "Dismiss chat tooltip"
+      },
+      {
+        "css": "button[aria-label=\"Dismiss\"]:has(svg[id=\"xmark-outline-small\"]):is(.ifxjkh.ifxjlw, [role=\"tooltip\"] button)",
+        "authoritative": true
+      }
+    ],
+    "searchActionFrames": true
+  },
   "steps": [
     {
       "id": "premium",
@@ -96,6 +69,10 @@
         {
           "css": "input[type=\"checkbox\"]",
           "label": "Other"
+        },
+        {
+          "surveyChoice": "Other",
+          "authoritative": true
         }
       ],
       "context": [
@@ -104,7 +81,7 @@
           "css": "iframe[data-testid=\"interop-iframe\"]"
         }
       ],
-      "allowTopLevelFallback": true
+      "topLevelTarget": {"surveyChoice": "Other"}
     },
     {
       "id": "next",
@@ -125,28 +102,7 @@
           "css": "iframe[data-testid=\"interop-iframe\"]"
         }
       ],
-      "allowTopLevelFallback": true,
-      "before": [
-        {
-          "id": "dismiss-chat-tooltip",
-          "title": "Dismiss chat tooltip",
-          "action": "click",
-          "context": [],
-          "locators": [
-            {
-              "css": "button.chat-button__tooltip-dismiss"
-            },
-            {
-              "css": "button[aria-label=\"Dismiss chat tooltip\"]"
-            },
-            {
-              "css": "button",
-              "text": "Dismiss chat tooltip"
-            }
-          ],
-          "searchActionFrames": true
-        }
-      ]
+      "topLevelTarget": {"surveyChoice": "Other"}
     },
     {
       "id": "career",
@@ -167,7 +123,7 @@
     },
     {
       "id": "redeem",
-      "title": "Redeem the one-month offer",
+      "title": "Open the Career trial offer",
       "action": "click",
       "topLevelTarget": "form button:is([data-view-name=\"premium-checkout-primary-cta-action\"], .premium-chooser__cta.premium-chooser__pdr-cta)",
       "locators": [
@@ -181,8 +137,11 @@
         },
         {
           "css": "form > div > button[role=\"link\"]",
-          "text": "Redeem 1 month for ₹0",
-          "authoritative": true
+          "authoritative": true,
+          "textAny": [
+            "Redeem 1 month for ₹0",
+            "Activate now for ₹0"
+          ]
         }
       ],
       "context": [
@@ -254,116 +213,263 @@
           "css": "input[data-test-billing-cycle-card-radio-button='MONTHLY']"
         }
       ],
-      "context": []
+      "context": [],
+      "cardCheckout": true
     },
     {
-      "id": "upi",
-      "title": "Open UPI",
+      "id": "card",
+      "title": "Open Credit/Debit card",
       "action": "expand",
+      "context": [],
+      "cardCheckout": true,
       "requires": [
         "monthly"
       ],
       "locators": [
         {
-          "css": "[data-test-upi-panel-header]",
-          "closest": "button"
-        }
-      ],
-      "context": []
-    },
-    {
-      "id": "qr",
-      "title": "Choose the UPI QR code",
-      "action": "radio",
-      "requires": [
-        "monthly",
-        "upi"
-      ],
-      "locators": [
-        {
-          "css": "#upi-qr-code-button[name='upi-payment-option'][value='QR_CODE']"
-        }
-      ],
-      "context": []
-    },
-    {
-      "id": "pincode",
-      "title": "Enter the pincode",
-      "action": "type",
-      "valueFrom": "pincode",
-      "requires": [
-        "monthly",
-        "upi",
-        "qr"
-      ],
-      "locators": [
-        {
-          "css": "input[type=\"text\"]",
-          "label": "Pin code"
+          "css": "button[aria-label=\"Credit/Debit card\"][aria-controls]",
+          "authoritative": true
         },
         {
-          "semantic": "postal"
+          "css": "button[aria-controls][aria-expanded]:has(.credit-card-accordion-item)",
+          "authoritative": true
         }
-      ],
-      "context": []
+      ]
     },
     {
-      "id": "continue",
-      "title": "Continue with UPI",
-      "action": "click",
-      "checkoutGuard": true,
-      "checkoutScope": "upi",
-      "afterPreviousMilliseconds": 800,
-      "settleMessage": "Waiting briefly for pincode validation before Continue.",
+      "id": "first-name",
+      "title": "Enter first name",
+      "action": "type",
+      "context": [],
+      "cardCheckout": true,
+      "cardPanel": true,
+      "valueFrom": "firstName",
       "requires": [
         "monthly",
-        "upi",
-        "qr",
-        "pincode"
+        "card"
       ],
       "locators": [
         {
-          "css": "button[data-test-save-upi-button]",
-          "text": "Continue"
+          "css": "input[autocomplete=\"cc-given-name\"]",
+          "authoritative": true
+        },
+        {
+          "css": "input[type=\"text\"]",
+          "authoritative": true,
+          "label": "First name"
+        }
+      ]
+    },
+    {
+      "id": "last-name",
+      "title": "Enter last name",
+      "action": "type",
+      "context": [],
+      "cardCheckout": true,
+      "cardPanel": true,
+      "valueFrom": "lastName",
+      "requires": [
+        "monthly",
+        "card"
+      ],
+      "locators": [
+        {
+          "css": "input[autocomplete=\"cc-family-name\"]",
+          "authoritative": true
+        },
+        {
+          "css": "input[type=\"text\"]",
+          "authoritative": true,
+          "label": "Last name"
+        }
+      ]
+    },
+    {
+      "id": "card-number",
+      "title": "Enter card number",
+      "action": "type",
+      "context": [],
+      "cardCheckout": true,
+      "cardPanel": true,
+      "cardField": true,
+      "valueFrom": "cardNumber",
+      "requires": [
+        "monthly",
+        "card"
+      ],
+      "locators": [
+        {
+          "css": "input[name=\"cardnum\"], input[autocomplete=\"cc-number\"], input[aria-describedby~=\"credit-card-number-error\"]",
+          "authoritative": true
+        },
+        {
+          "css": "input:not([type=\"hidden\"])",
+          "labelAny": [
+            "Credit or debit card number",
+            "Card number"
+          ],
+          "authoritative": true
         }
       ],
-      "context": []
+      "formattedDigits": true
+    },
+    {
+      "id": "card-expiry",
+      "title": "Enter expiration date",
+      "action": "type",
+      "context": [],
+      "cardCheckout": true,
+      "cardPanel": true,
+      "cardField": true,
+      "valueFrom": "cardExpiry",
+      "requires": [
+        "monthly",
+        "card"
+      ],
+      "locators": [
+        {
+          "css": "input[name=\"exp-date\"], input[autocomplete=\"cc-exp\"]",
+          "authoritative": true
+        },
+        {
+          "css": "input:not([type=\"hidden\"])",
+          "labelAny": [
+            "Expiration date",
+            "Expiry date"
+          ],
+          "authoritative": true
+        }
+      ],
+      "formattedDigits": true
+    },
+    {
+      "id": "card-security",
+      "title": "Enter security code",
+      "action": "type",
+      "context": [],
+      "cardCheckout": true,
+      "cardPanel": true,
+      "cardField": true,
+      "valueFrom": "cardSecurity",
+      "requires": [
+        "monthly",
+        "card"
+      ],
+      "locators": [
+        {
+          "css": "input[aria-describedby~=\"credit-card-cvv-error\"], input[autocomplete=\"cc-csc\"]",
+          "authoritative": true
+        },
+        {
+          "css": "input:not([type=\"hidden\"])",
+          "labelAny": [
+            "Security code",
+            "Card security code",
+            "CVV",
+            "CVC"
+          ],
+          "authoritative": true
+        }
+      ]
+    },
+    {
+      "id": "country",
+      "title": "Select billing country",
+      "action": "select",
+      "context": [],
+      "cardCheckout": true,
+      "cardPanel": true,
+      "valueFrom": "country",
+      "requires": [
+        "monthly",
+        "card"
+      ],
+      "locators": [
+        {
+          "css": "select[data-test-name=\"COUNTRY_CODE\"], select[data-field-name=\"COUNTRY_CODE\"]",
+          "authoritative": true
+        }
+      ]
+    },
+    {
+      "id": "postal",
+      "title": "Enter postal code",
+      "action": "type",
+      "context": [],
+      "cardCheckout": true,
+      "cardPanel": true,
+      "valueFrom": "postalCode",
+      "requires": [
+        "monthly",
+        "card",
+        "country"
+      ],
+      "locators": [
+        {
+          "css": "input[autocomplete=\"postal-code\"]",
+          "authoritative": true
+        },
+        {
+          "css": "input[type=\"text\"]",
+          "authoritative": true,
+          "label": "Postal code"
+        }
+      ]
+    },
+    {
+      "id": "save-card",
+      "title": "Save the card details",
+      "action": "click",
+      "context": [],
+      "cardCheckout": true,
+      "cardPanel": true,
+      "noRepeat": true,
+      "checkoutGuard": true,
+      "checkoutScope": "card",
+      "requires": [
+        "monthly",
+        "card",
+        "first-name",
+        "last-name",
+        "card-number",
+        "card-expiry",
+        "card-security",
+        "country",
+        "postal"
+      ],
+      "locators": [
+        {
+          "css": "button[data-test-save-card-button]",
+          "authoritative": true
+        }
+      ]
     },
     {
       "id": "finish",
-      "title": "Click Start my free trial",
+      "title": "Start the trial",
       "action": "click",
-      "noRepeat": true,
-      "locators": [
-        {
-          "css": "button[data-test-place-order-btn]"
-        }
-      ],
       "context": [],
-      "checkoutGuard": true,
-      "afterPreviousMilliseconds": 4000,
-      "settleMessage": "Waiting for the saved payment details before the final checkout click.",
-      "enabledMilliseconds": 1000
-    },
-    {
-      "id": "show-qr",
-      "title": "Bring the generated UPI QR code to the middle of the screen",
-      "action": "reveal",
+      "cardCheckout": true,
+      "requires": [
+        "monthly"
+      ],
+      "noRepeat": true,
       "final": true,
       "checkoutGuard": true,
-      "afterNavigation": true,
-      "context": [],
+      "afterPreviousMilliseconds": 4000,
+      "enabledMilliseconds": 1000,
+      "settleMessage": "Waiting for the card to finish saving before starting the trial.",
+      "waitForHidden": [
+        "button[data-test-save-card-button]"
+      ],
       "locators": [
         {
-          "css": "img[data-test-upi-processing-upi-qr-code-image]"
-        },
-        {
-          "css": "img.upi-processing__upi-qr-code-image[alt=\"UPI QR Code\"]"
+          "css": "button[data-test-place-order-btn]",
+          "authoritative": true
         }
       ]
     }
   ],
-  "workflowRevision": 14,
   "step2Steps": [
     {
       "id": "dismiss-tooltip",

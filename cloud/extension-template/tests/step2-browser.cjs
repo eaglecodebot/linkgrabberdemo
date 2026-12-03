@@ -28,11 +28,8 @@ const page=body=>`<!doctype html><html><meta charset="utf-8"><style>body{font:16
  const origin=`http://127.0.0.1:${first.address().port}`,url1=origin+'/s2-subscriptions',url2=`http://localhost:${second.address().port}/s2-refund`;let browser;
  try{
   browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH,headless:true,args:['--no-sandbox']});const context=await browser.newContext();
-  const runtime=await require('./chrome-bridge.cjs')(context,root,origin);
-  runtime.store.settings={delhiPincodes:['110001','110002','110003','110006','110011','110020']};runtime.reloadWorker();
+  const runtime=await require('./chrome-bridge.cjs')(context,root,origin,'workflow.json');
   const options=await context.newPage();await options.goto(origin+'/__extension/options.html');
-  await options.locator('#pincodeCount').filter({hasText:'56 entries'}).waitFor();
-  const pins=(await options.locator('#delhiPincodes').inputValue()).split(/[\s,]+/).filter(Boolean);assert.equal(new Set(pins).size,56);
   await options.locator('#step2StartUrl').fill(url1);await options.locator('#step2SecondUrl').fill(url2);await options.locator('button[type=submit]').click();await options.locator('#saved').filter({hasText:'Saved.'}).waitFor();
   assert.equal(runtime.store.settings.startUrl,'');assert.equal(runtime.store.settings.step2StartUrl,url1);assert.equal(runtime.store.settings.step2SecondUrl,url2);
   const popup=await context.newPage();await popup.addInitScript(()=>{window.close=()=>{globalThis.__closedAfterStart=true;};});await popup.goto(origin+'/__extension/popup.html');
@@ -55,6 +52,6 @@ const page=body=>`<!doctype html><html><meta charset="utf-8"><style>body{font:16
   assert.equal(events.some(e=>e.name.startsWith('WRONG')),false);
   const diagnostics=await options.evaluate(()=>chrome.runtime.sendMessage({type:'DIAGNOSTICS'}));assert.equal(diagnostics.diagnostics.workflowStep,2);assert.ok(!JSON.stringify(diagnostics).includes(url1));assert.ok(!JSON.stringify(diagnostics).includes(url2));
   await popup.reload();await popup.locator('#workflowTitle').filter({hasText:'Step 2 workflow'}).waitFor();await popup.screenshot({path:path.join(root,'..','qa-step2-popup.png')});await options.screenshot({path:path.join(root,'..','qa-step2-settings.png'),fullPage:true});
-  console.log('PASS: actual settings + Step 2 button, 50 additional pincodes, unique subscription selection, repeated Continue screens, Confirm cancel before URL 2, cross-origin navigation, pause/refresh/worker recovery, same-tab support link, auto-hide and redacted diagnostics');
+  console.log('PASS: actual settings + Step 2 button, unique subscription selection, repeated Continue screens, Confirm cancel before URL 2, cross-origin navigation, pause/refresh/worker recovery, same-tab support link, auto-hide and redacted diagnostics');
  }finally{await browser?.close();first.close();second.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

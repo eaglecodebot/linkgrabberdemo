@@ -1,20 +1,33 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Workflow Settings</title><link rel="stylesheet" href="ui.css"></head>
-<body class="settings-page"><main><div class="eyebrow">PRIVATE WORKFLOWS / SETTINGS</div><h1>Your workflows, your starting points.</h1><p class="muted">Each workflow starts manually. Your web-panel administrator manages workflow starting URLs.</p>
+<body class="settings-page"><main><div class="eyebrow">PRIVATE WORKFLOWS / SETTINGS</div><h1>Your workflows, your starting points.</h1><p class="muted">Enter private URLs here or in workflow.json. Each workflow starts manually.</p>
 <form id="form"><section class="form-card">
-<p id="managed-urls" class="fine" hidden>Workflow URLs, including Trial alternates, are managed in your web admin panel and refresh when you start a workflow.</p><label for="startUrl">Trial — primary starting URL</label><input id="startUrl" type="url" placeholder="https://your-website.example/starting-page"><small>Trial reuses an open primary or alternate starting page without reloading it. Otherwise it opens only this primary URL in your current tab.</small>
+<p id="managed-urls" class="fine" hidden>Workflow URLs are managed by your web-panel administrator.</p><label for="startUrl">Trial — primary starting URL</label><input id="startUrl" type="url" placeholder="https://your-website.example/starting-page"><small>Trial reuses an open primary or alternate starting page without reloading it. Otherwise it opens only this primary URL in your current tab.</small>
 <div id="trial-alternates-setup"><label for="trialAlternateUrls">Trial — alternate starting URLs</label><textarea id="trialAlternateUrls" rows="3" spellcheck="false" placeholder="One full HTTP or HTTPS URL per line"></textarea><small>Optional. Trial can begin after a redirect to one of these pages, or reuse one already open. The saved first control must still be present and ready. These URLs do not change Cancel &amp; Refund.</small></div>
 <label for="step2StartUrl">Step 2 — URL 1</label><input id="step2StartUrl" type="url" placeholder="https://your-website.example/subscriptions"><small>Cancel &amp; Refund reuses a matching tab or navigates your current tab to this URL. It dismisses the captured tooltip if present, then opens the selected Premium Career subscription.</small>
 <label for="step2SecondUrl">Step 2 — URL 2</label><input id="step2SecondUrl" type="url" placeholder="https://your-website.example/refund"><small>Opens after Confirm cancel (picker action 6), once the cancellation screen changes. The runner then clicks Submit and Contact LinkedIn Support.</small>
 <label for="additionalOrigins">Other websites used by the workflow</label><textarea id="additionalOrigins" rows="3" placeholder="https://checkout.your-website.example"></textarea><small>Optional. One website origin per line. If an unlisted website opens during a run, the extension pauses and lets you grant access.</small>
 <div class="grid"><div><label for="stepTimeoutSeconds">Maximum wait per action (seconds)</label><input id="stepTimeoutSeconds" type="number" min="10" max="1800" required></div><div><label for="settleMilliseconds">Control stability wait (milliseconds)</label><input id="settleMilliseconds" type="number" min="200" max="5000" required></div></div>
 <small>200 ms is the faster default. This is the time a control must remain still before use. Keep Wait per step high enough for slow pages; it is a maximum timeout, not a delay added to every step.</small>
-</section><section class="form-card"><h2 class="section-title">Pincode field</h2>
-<label for="pincodeMode">Value to enter</label><select id="pincodeMode"><option value="random">Random from the Delhi list below, once per run</option><option value="fixed">Use the value entered below</option></select>
-<label for="pincode">Fixed pincode</label><input id="pincode" inputmode="numeric" placeholder="110001" maxlength="6">
-<label for="delhiPincodes">Delhi pincode list — <span id="pincodeCount"></span></label><textarea id="delhiPincodes" rows="4" placeholder="110001, 110002, 110003"></textarea><small>A run picks one value and keeps it through refreshes, pauses and retries. The expanded default has 56 entries. For real billing, enter the pincode that belongs to your billing address.</small>
-<label for="pincodeSelector">Field selector override</label><textarea id="pincodeSelector" rows="2" spellcheck="false" placeholder="Leave empty for automatic detection"></textarea><small>The captured “Pin code” label is used automatically. If the website changes, collect the field with the separate Private Element Picker. A CSS override can be entered here if needed.</small>
+</section>
+<section class="form-card">
+<h2 class="section-title">Trial billing details</h2><p id="managed-billing" hidden>Edit your saved billing details in your own web panel. They refresh before every Trial run. Enter the security code in the extension popup for that run.</p><div id="billing-fields">
+<div class="grid">
+<div><label for="firstName">First name</label><input id="firstName" type="text"></div>
+<div><label for="lastName">Last name</label><input id="lastName" type="text"></div>
+<div><label for="country">Country</label><input id="country" type="text" placeholder="Exact name from the checkout list"></div>
+<div><label for="postalCode">Postal code</label><input id="postalCode" type="text"></div>
+</div>
+<label for="trialCheckoutOrigin">Checkout origin if different</label><input id="trialCheckoutOrigin" type="url" placeholder="https://checkout.your-website.example"><small>Leave blank if checkout is on the same HTTPS origin as your configured Trial page.</small>
+<h3>Card details for this browser session</h3>
+<label for="cardNumber">Credit or debit card number</label><input id="cardNumber" type="password" inputmode="numeric" autocomplete="off" maxlength="25">
+<div class="grid">
+<div><label for="cardExpiry">Expiration (MM/YY)</label><input id="cardExpiry" type="password" inputmode="text" autocomplete="off" maxlength="5"></div>
+<div><label for="cardSecurity">Security code</label><input id="cardSecurity" type="password" inputmode="numeric" autocomplete="off" maxlength="4"></div>
+</div>
+<small>Enter all three to update the card. Closing the browser or reloading the extension clears these values.</small>
+<p id="cardStatus" class="muted" aria-live="polite"></p><button type="button" id="clearCard" hidden>Clear card details</button></div>
 </section><p id="error" class="error" role="alert" hidden></p><p id="saved" class="saved" aria-live="polite"></p><div class="actions"><button type="submit" class="primary">Save settings</button><button type="button" id="defaults">Reload defaults from workflow.json</button></div></form>
-<section class="form-card"><h2 class="section-title">Step 1 · Saved actions</h2><ol id="steps" class="step-list"></ol><small>After “Start my free trial”, the runner waits for the next page's generated UPI QR image to load, scrolls it to the middle of the screen and stops. “QR code ready” confirms the image is visible; check the website for payment or activation status.</small></section>
+<section class="form-card"><h2 class="section-title">Step 1 · Saved actions</h2><ol id="steps" class="step-list"></ol><small>Trial fills the card form, clicks Save, and waits for the card editor to close before sending the Start trial click. Check the website for the result.</small></section>
 <section class="form-card"><h2 class="section-title">Step 2 · Saved actions</h2><ol id="step2Steps" class="step-list"></ol><small>The URL 2 navigation is listed as an action between Confirm cancel and Submit. The final support link uses the same tab. This workflow does not type or send a support message.</small></section>
-<p class="fine">Settings and progress stay in this browser profile. No analytics, external libraries, or remote servers are used by the extension. Copy the extracted extension folder to install it on another PC; browser-saved settings and login sessions do not transfer with the folder.</p>
+<p class="fine">Settings and progress stay in this browser profile. Your personal extension connects to your Link Grabber panel for capture settings and your saved billing profile. Copy the extracted extension folder to install it on another PC; browser-saved settings and login sessions do not transfer with the folder.</p>
 </main><script type="module" src="options.js"></script></body></html>

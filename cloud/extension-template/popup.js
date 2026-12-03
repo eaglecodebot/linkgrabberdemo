@@ -1,8 +1,8 @@
-import {hostPattern, validateConfig, workflowConfig, ACTIVE} from './shared.js';
+import {hostPattern, validateConfig, workflowConfig, ACTIVE, BILLING_FIELDS, usesCardCheckout} from './shared.js';
 const $ = id => document.getElementById(id);
-let snapshot = null, grabSetup = null, grabSetupError = '';
+let snapshot = null,grabSetup=null,grabSetupError='',billingInfo=null,billingError='';
 const stoppedMessage = 'Stopped. Click Trial or Cancel & Refund to begin a new run.';
-const names = {running: 'Running', paused: 'Paused', needs_access: 'Website access needed', stopped: 'Stopped', error: 'Check this action', finished: 'Final click sent'};
+const names = {running: 'Running', paused: 'Paused', needs_access: 'Website access needed', needs_payment_frame:'Card fields need attention', stopped: 'Stopped', error: 'Check this action', finished: 'Final click sent'};
 async function send(type, payload = {}) { const result = await chrome.runtime.sendMessage({type, ...payload}); if (result?.error) throw new Error(result.error); return result; }
 function showError(message) { $('error').textContent = message; $('error').hidden = !message; }
 async function render() {
@@ -22,21 +22,36 @@ async function render() {
   $('grab-status').textContent=grabRun?.message||grabSetupError||(grabSetup?'Saving links to '+grabSetup.owner.username+'.':'Checking capture connection…');
   $('grab-status').dataset.level=grabRun?.level||'info';
   $('start2').hidden = ACTIVE.has(run?.status); $('start2').disabled = grabRun?.status==='running';
-  $('pause').hidden = run?.status !== 'running'; $('resume').hidden = run?.status !== 'paused';
+  const managed=config.managedBilling;
+  $('trial-security').hidden=!managed||ACTIVE.has(run?.status);
+  if(managed&&!ACTIVE.has(run?.status)&&!billingInfo)$('start').disabled=true;
+  const autoSecurity=!!billingInfo?.hasSavedTestSecurity;
+  $('trial-security-code').hidden=autoSecurity;$('trial-security-label').hidden=autoSecurity;
+  $('billing-hint').textContent=billingInfo?'Using saved '+(autoSecurity?'demo ':'')+'card ending '+billingInfo.cardLast4+(autoSecurity?'. The saved test security code is filled automatically.':'. Enter the security code for this run.'):billingError||'Checking your saved billing details…';
+  $('pause').hidden = run?.status !== 'running';
+  $('resume').hidden = !['paused','needs_payment_frame'].includes(run?.status);
+  $('resume').textContent = run?.status === 'needs_payment_frame' ? 'Retry card fields' : 'Resume';
   $('allow').hidden = run?.status !== 'needs_access'; $('stop').hidden = !ACTIVE.has(run?.status);
+  $('cardSaved').hidden = run?.status !== 'needs_payment_frame';
   const step = run?.config.steps[run.index];
   $('retry').hidden = run?.status !== 'error' || ((step?.noRepeat || (step?.final && step.action === 'click')) && run.phase !== 'waiting');
   $('log').replaceChildren(...[...(run?.log || [])].reverse().slice(0, 12).map(entry => { const li = document.createElement('li'); const message = entry.message === 'Stopped. Press Start for a new run.' ? stoppedMessage : entry.message === 'Workflow updated. Press Start to use the new captured steps.' ? 'Workflow updated. Click Trial or Cancel & Refund to begin a new run.' : entry.message; li.textContent = `${new Date(entry.at).toLocaleTimeString()} · ${message}`; return li; }));
 }
-function action(id, fn) { $(id).addEventListener('click', async () => { showError(''); try { await fn(); await render(); } catch (e) { try{await render();}catch{}showError(e.message); } }); }
+function action(id, fn) { $(id).addEventListener('click', async () => { showError(''); try { await fn(); await render(); } catch (e) { try{await loadBillingInfo();await render();}catch{}showError(e.message); } }); }
 async function startWorkflow(workflowNumber) {
   const cfg = workflowConfig(snapshot.config, workflowNumber, snapshot.run);
   if(snapshot.config.managedWorkflowUrls&&snapshot.config.workflowConfigError)throw new Error('Cannot load the admin workflow URLs: '+snapshot.config.workflowConfigError);
-  if (!cfg.startUrl || (workflowNumber === 2 && !cfg.secondUrl)) throw new Error(snapshot.config.managedWorkflowUrls?'Ask the administrator to set the required workflow URLs in the web panel.':`Set ${workflowNumber === 1 ? 'the Trial URL' : 'both Cancel & Refund URLs'} in Settings or workflow.json first.`);
+  if(cfg.managedBilling&&usesCardCheckout(cfg)){if(!billingInfo)throw new Error(billingError||'Save your billing details in your web panel first.');cfg.trialBilling=Object.fromEntries(BILLING_FIELDS.map(key=>[key,billingInfo[key]]));cfg.trialCheckoutOrigin=billingInfo.checkoutOrigin;}
+  if (!cfg.startUrl || (workflowNumber === 2 && !cfg.secondUrl)) throw new Error(`Set ${workflowNumber === 1 ? 'the Trial URL' : 'both Cancel & Refund URLs'} in Settings or workflow.json first.`);
   const origins = validateConfig(cfg);
+  if (usesCardCheckout(cfg) && !cfg.managedBilling && (!snapshot.hasCard || BILLING_FIELDS.some(key => !cfg.trialBilling?.[key]?.trim()))) {
+    throw new Error('Enter your billing and card details in Settings before starting Trial.');
+  }
   if (!await chrome.permissions.request({origins: origins.map(hostPattern)})) throw new Error('Allow website access to run this workflow.');
   const [tab] = await chrome.tabs.query({active: true, currentWindow: true});
-  await send('START', {tabId: tab?.id, workflowNumber});
+  const cardSecurity=cfg.managedBilling&&usesCardCheckout(cfg)&&!billingInfo?.hasSavedTestSecurity?$('trial-security-code').value:undefined;
+  if(cfg.managedBilling&&usesCardCheckout(cfg)&&!billingInfo?.hasSavedTestSecurity&&!/^\d{3,4}$/.test(cardSecurity||''))throw new Error('Enter the security code for this Trial run.');
+  try{await send('START', {tabId: tab?.id, workflowNumber,...(cardSecurity?{cardSecurity}:{}),...(cfg.managedBilling&&usesCardCheckout(cfg)?{billingRevision:billingInfo.revision}:{})});}finally{$('trial-security-code').value='';}
   window.close();
 }
 action('start', () => startWorkflow(1));
@@ -52,6 +67,7 @@ action('allow', async () => {
   if (!await chrome.permissions.request({origins: (snapshot.run.pendingOrigins || [snapshot.run.blockedOrigin]).map(hostPattern)})) throw new Error('Access was not granted.');
   await send('ALLOW');
 });
+action('cardSaved', () => send('CARD_SAVED_MANUALLY'));
 action('settings', () => chrome.runtime.openOptionsPage());
 action('diagnostics', async () => {
   const {diagnostics} = await send('DIAGNOSTICS');
@@ -60,6 +76,7 @@ action('diagnostics', async () => {
   setTimeout(() => URL.revokeObjectURL(url), 15000);
 });
 chrome.storage.onChanged.addListener((changes, area) => { if (area === 'local' && (changes.run || changes.settings || changes.grabRun)) render().catch(e => showError(e.message)); });
-render().catch(e => showError(e.message));
+render().then(()=>loadBillingInfo()).then(()=>render()).catch(e=>showError(e.message));
 
+async function loadBillingInfo(){if(!snapshot?.config.managedBilling)return;try{billingInfo=(await send('GET_BILLING_SETUP')).profile;billingError='';}catch(e){billingInfo=null;billingError=e.message;}}
 send('GET_GRAB_SETUP').then(data=>{grabSetup=data;grabSetupError='';return render();}).catch(e=>{grabSetupError=e.message;$('grab-status').textContent=e.message;$('grab-status').dataset.level='error';});

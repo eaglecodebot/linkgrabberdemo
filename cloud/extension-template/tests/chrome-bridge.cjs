@@ -6,8 +6,8 @@ const vm=require('node:vm');
 const {pathToFileURL}=require('node:url');
 const {webcrypto}=require('node:crypto');
 const event=()=>({listeners:[],addListener(fn){this.listeners.push(fn)}});
-module.exports=async function bridge(context,root,uiOrigin){
-  const config=JSON.parse(await fs.readFile(path.join(root,'workflow.json'),'utf8'));
+module.exports=async function bridge(context,root,uiOrigin,configFile='tests/fixtures/upi-workflow.json'){
+  const config=JSON.parse(await fs.readFile(path.join(root,configFile),'utf8'));
   const manifest=JSON.parse(await fs.readFile(path.join(root,'manifest.json'),'utf8'));
   const source=(await fs.readFile(path.join(root,'background.js'),'utf8')).replace(/^import .*?;\n/gm,'');
   const engine=await fs.readFile(path.join(root,'engine.js'),'utf8'),content=await fs.readFile(path.join(root,'content.js'),'utf8');

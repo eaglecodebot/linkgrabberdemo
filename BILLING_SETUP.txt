@@ -1,0 +1,66 @@
+SAVED USER TRIAL DETAILS - v6.7.0 / EXTENSION v1.12.0
+3 December 2026 (IST)
+
+SET UP
+Deploy the complete update, then sign in to the web panel. In Your Trial billing
+details, enter first name, last name, card number, expiry (MM/YY), country and
+postal code. Country must match the checkout's displayed country label. Postal
+codes stay text so leading zeros and spaces are retained.
+
+Set the trusted HTTPS checkout website. It defaults from the admin Trial URL
+when available; supply the actual checkout origin if different. Once saved,
+it is pinned to your profile. A later admin URL change does not silently change
+where your details may be entered. Review any new origin before saving it.
+The supplied workflow accepts its verified LinkedIn payment frame as configured.
+
+DEMO SECURITY CODE
+Leave Demo/test card checked when using recognized provider test card numbers.
+Examples: 4242 4242 4242 4242, 4111 1111 1111 1111, 5555 5555 5555 4444.
+Enter a future expiry and a 3- or 4-digit test security code, then Save details.
+Trial retrieves and fills all saved demo fields, including that code. Closing or
+restarting the browser does not erase the encrypted server profile. Changing the
+card number requires entering its new test security code. These numbers are for
+provider test environments, not a promise of acceptance on a live website.
+Official reference lists:
+https://docs.stripe.com/testing
+https://docs.adyen.com/development-resources/test-cards-and-credentials/test-card-numbers/
+
+For a non-demo profile, uncheck Demo/test card. A real-card security code is not
+saved; the extension asks for one per Trial run. Turning demo mode off removes
+any previously stored demo code. Unrecognized test PANs cannot save a security
+code. Do not put real security codes into a demo profile.
+
+REUSE AND EDIT
+Download/reload your personalized v1.12.0 extension once after this deployment.
+The next fresh Trial run fetches your current profile. Later field edits need
+no extension download or script regeneration. A saved change in another window
+is protected by a revision check; Reload saved before retrying a stale edit.
+An in-progress Trial retains its run snapshot until stopped or finished. Stop
+and start a fresh Trial to use new values. If details changed while the popup
+was open, it refreshes the summary and asks you to click Trial again.
+
+The form shows the card's last four digits, never the full saved PAN or demo
+security code. Leave those inputs blank to retain existing values; Clear saved
+details deletes your profile. Clearing does not delete capture history. Trial
+requires a profile; Grab Links and Cancel & Refund do not. An administrator
+viewing another user's link history still edits only their OWN billing details.
+
+DATA AND CONNECTIONS
+Saved profiles are encrypted in the MongoDB billing_profiles collection with
+AES-256-GCM using a key derived from SCRIPT_ENCRYPTION_KEY. Keep that environment
+variable unchanged. This update needs no new variable or database migration.
+User deletion of the browser extension does not delete the server profile.
+Normal MongoDB backup/retention practices still apply; encryption is not a backup.
+
+The ZIP carries separate capture and billing connection keys and no profile
+values. Anyone with the personalized ZIP/installed folder may use its billing
+connection to retrieve that profile, so keep it private. It does not grant panel
+login or access to other users. Password changes, disablement and capture-script
+revocation revoke that connection; regenerate and download again to reconnect.
+The console capture key alone cannot retrieve billing data.
+
+Fetched card data is held in browser session storage for the active Trial, not
+persistent extension local storage. Managed runs clear it after card Save or
+on finish/stop/error. No payment or subscription outcome is guaranteed by the
+runner. This release was verified with synthetic data and automated API/state
+adapters; current native/browser end-to-end testing was unavailable.

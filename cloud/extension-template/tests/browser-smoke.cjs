@@ -14,6 +14,7 @@ const {events,serve,until,setAlternateOrigin}=require('./fixture.cjs');
   const temp=await fs.mkdtemp(path.join(os.tmpdir(),'workflow-extension-test-'));
   const extension=path.join(temp,'extension');
   await fs.cp(baseDir,extension,{recursive:true,filter:src=>!src.includes(path.sep+'tests')});
+  await fs.copyFile(path.join(__dirname,'fixtures','upi-workflow.json'),path.join(extension,'workflow.json'));
   const manifest=JSON.parse(await fs.readFile(path.join(extension,'manifest.json'),'utf8'));
   // Only this disposable test copy has localhost access pre-granted.
   manifest.host_permissions=['http://127.0.0.1/*'];

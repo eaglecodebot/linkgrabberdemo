@@ -129,3 +129,5 @@ export async function acceptCapture(repo,packet,requestOrigin,panelOrigin) {
   const duplicates=unique.size-added+repeated+rawRepeated;
   return {...base,added,duplicates,level:duplicates?(added?'warning':'error'):'success',code:duplicates?'duplicates':'saved',message:duplicates?(added?added+' new links saved. '+duplicates+' duplicate links skipped.':'Duplicate links found. '+duplicates+' already saved or repeated; nothing added.'):added+' new links saved. You can continue.'};
 }
+
+export async function extensionUser(repo,packet){return (await resolveCapture(repo,packet,false)).user;}

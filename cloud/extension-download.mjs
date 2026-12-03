@@ -1,3 +1,4 @@
+import {billingConnectionKey} from './billing.mjs';
 import JSZip from 'jszip';
 import { readCaptureScript, captureSettings } from './capture.mjs';
 import { hostPattern } from './extension-template/shared.js';
@@ -16,10 +17,53 @@ export async function extensionDownload(repo,user,panelOrigin,secret) {
   const manifest=structuredClone(release.manifest);
   manifest.host_permissions=[...new Set([hostPattern(panelOrigin),hostPattern(settings.pagePattern),...WORKFLOW_URL_FIELDS.filter(field=>urls[field]).map(field=>hostPattern(urls[field])),...urls.trialAlternateUrls.map(hostPattern)])];
   zip.file('manifest.json',JSON.stringify(manifest,null,2)+'\n');
-  zip.file('capture-connection.json',JSON.stringify({version:6,panelOrigin,captureKey,username:data.owner.username,pagePattern:settings.pagePattern},null,2)+'\n');
+  zip.file('capture-connection.json',JSON.stringify({version:6,panelOrigin,captureKey,billingKey:billingConnectionKey(user,secret),username:data.owner.username,pagePattern:settings.pagePattern},null,2)+'\n');
   const workflow=JSON.parse(release.files.get('workflow.json').toString());
-  zip.file('workflow.json',JSON.stringify({...workflow,...urls,managedWorkflowUrls:true},null,2)+'\n');
-  zip.file('CAPTURE_SETUP.txt','PERSONAL LINK GRABBER EXTENSION\n\nConnected account: '+data.owner.username+'\n\nExtract this ZIP to its own folder. Open chrome://extensions, enable Developer mode,\nchoose Load unpacked and select the folder containing manifest.json.\n\nButtons: Trial | Grab Links | Cancel & Refund.\nGrab Links uses the admin-configured page and services, reuses a matching tab or\nopens the page in your current tab, then saves to your connected account.\nA new tab is created when there is no usable current tab. Sign in to the source\nwebsite if asked; click Grab Links again after signing in. No panel login needed.\nSuccess appears on the webpage only after the database confirms the save.\nDuplicate and missing-link errors also appear on the webpage and in the popup.\nThe page scan is immediate when links are ready, with up to 3 seconds for missing\nlinks. Opening/loading the source page and network saves can take longer.\n\nTreat this ZIP as private: it contains your capture key, but no panel password.\nPassword changes, account disablement and script revocation also revoke this\nextension connection. Regenerate your script in the panel, then download a new ZIP.\nReloading an old extension ZIP does not restore a revoked connection.\nFor an update, extract the new ZIP over the same installed folder and press Reload\non chrome://extensions. Other workflow settings in this browser are retained. Workflow URLs, including Trial alternate starting pages,\nare managed by your web-panel administrator and refresh on each workflow start.\n\nThe console script remains available as a separate option in your web panel.\n');
+  zip.file('workflow.json',JSON.stringify({...workflow,...urls,managedWorkflowUrls:true,managedBilling:true},null,2)+'\n');
+  zip.file('CAPTURE_SETUP.txt',`PERSONAL LINK GRABBER EXTENSION v1.12.0
+
+Connected account: ${data.owner.username}
+
+Extract this ZIP to a permanent folder. Open chrome://extensions, enable
+Developer mode, choose Load unpacked and select the folder with manifest.json.
+For an update, replace files in the SAME installed folder, press Reload, then
+refresh already-open website tabs. Stop an active workflow before upgrading.
+
+Buttons: Trial | Grab Links | Cancel & Refund.
+
+TRIAL DETAILS
+Log in to your Link Grabber web panel and open Your Trial billing details.
+Save your first name, last name, card number, expiry, country and postal code.
+Demo mode also saves a test security code for recognized provider test cards.
+Trial fetches your latest details automatically, including the saved demo code.
+Other profiles ask for a security code in the popup for each new Trial run.
+Edits apply on the next fresh Trial start; no new ZIP is needed for profile edits.
+Clearing the profile blocks a new Trial until you save details again.
+The HTTPS checkout website is pinned in your profile. Review it before saving.
+The browser may ask permission for that website and the LinkedIn payment frame.
+
+GRAB LINKS
+Uses the admin-configured page and services. It reuses a matching tab or opens
+the configured page in the current tab; a new tab is used only when needed.
+Sign in to the source website if asked, then click Grab Links again.
+Success is shown only after the database confirms the save. Success, duplicate
+and missing-link results appear on the webpage and in the colored popup status.
+Ready links are scanned immediately, with up to 3 seconds for missing links.
+Initial page loading and network/database saves can take longer.
+
+PRIVATE CONNECTION
+Keep this ZIP private. It contains capture and billing connection keys, giving
+access to your saved Trial profile. It contains no panel password or saved card
+values. Do not share the ZIP, installed folder or capture-connection.json.
+Password changes, account disablement and script revocation revoke this
+connection too. Regenerate your script, then download a new personal ZIP.
+Reloading an old ZIP cannot restore a revoked connection.
+
+Workflow URLs and Trial alternate pages come from the administrator and refresh
+on workflow start. Saved user details are separate from those shared URLs.
+Grab Links and Cancel & Refund do not require a saved Trial billing profile.
+The console capture script remains available separately in your web panel.
+`);
   const buffer=await zip.generateAsync({type:'nodebuffer',compression:'DEFLATE'});
   // Recheck revocation and replacement after ZIP construction, before releasing it.
   const current=await readCaptureScript(repo,user,panelOrigin,secret,{forExtension:true});

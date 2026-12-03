@@ -1,6 +1,6 @@
 // Contract-test storage. Production always uses Repository + MongoDB.
 export class MemoryRepository {
-  constructor() { this.users = new Map(); this.sessions = new Map(); this.links = new Map(); this.exports = new Map(); this.settings = new Map(); this.captureKeys = new Map(); this.permanentScripts=new Map();this.extensionUpdates=new Map(); }
+  constructor() { this.users = new Map(); this.sessions = new Map(); this.links = new Map(); this.exports = new Map(); this.settings = new Map(); this.captureKeys = new Map(); this.permanentScripts=new Map();this.extensionUpdates=new Map();this.billingProfiles=new Map(); }
   async userByName(name) { return structuredClone([...this.users.values()].find(u => u.username === name)); }
   async userById(id) { return structuredClone(this.users.get(id)); }
   async addUser(u) { if (await this.userByName(u.username)) { const e = new Error('duplicate'); e.code = 11000; throw e; } this.users.set(u._id, { ...u }); }
@@ -13,6 +13,9 @@ export class MemoryRepository {
   async captureKey(hash) { const script=[...this.permanentScripts.values()].find(r=>r.keyHash===hash);return script?{ownerId:script._id,authVersion:script.authVersion,scriptVersion:Number(script.scriptVersion)||0,permanent:true}:this.captureKeys.get(hash); }
   async permanentScript(ownerId){return this.permanentScripts.get(ownerId);}
   async upgradePermanentScript(previous,next){const current=this.permanentScripts.get(previous._id);if(current?.revision===previous.revision&&current.authVersion===previous.authVersion)this.permanentScripts.set(next._id,structuredClone(next));return this.permanentScripts.get(previous._id);}
+  async billingProfile(id){return structuredClone(this.billingProfiles.get(id));}
+  async saveBillingProfile(previous,record){const current=this.billingProfiles.get(record._id);if(previous?current?.revision!==previous.revision:!!current){const e=new Error('Billing details changed.');e.status=409;throw e;}this.billingProfiles.set(record._id,structuredClone(record));}
+  async clearBillingProfile(id,revision){if(this.billingProfiles.get(id)?.revision!==revision){const e=new Error('Billing details changed.');e.status=409;throw e;}this.billingProfiles.delete(id);}
   async globalCaptureSettings(){return this.settings.get('global:capture')?{value:this.settings.get('global:capture')}:null;}
   async saveGlobalCaptureSettings(value){this.settings.set('global:capture',structuredClone(value));}
   async globalServiceCatalog(){const value=this.settings.get('global:services');return value?{value:structuredClone(value)}:null;}

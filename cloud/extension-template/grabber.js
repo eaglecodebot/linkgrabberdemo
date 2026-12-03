@@ -1,5 +1,5 @@
 import {hostPattern} from './shared.js';
-const ACTIVE=new Set(['running','paused','needs_access']);
+const ACTIVE=new Set(['running','paused','needs_access','needs_payment_frame']);
 let connectionPromise, busy=false;
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 export const grabIsRunning=()=>busy;
@@ -19,6 +19,7 @@ async function request(path,body){
   if(!r.ok)throw new Error(data.error||'Capture access failed. Download a fresh extension from your panel.');
   return data;
 }
+export async function billingSetup(includeCard=true){const connection=await captureConnection();if(!connection.billingKey)throw new Error('Download your updated personal extension to connect your saved billing details.');return request('billing',{billingKey:connection.billingKey,includeCard});}
 export async function workflowSetup(){return request('workflow',{});}
 export async function grabSetup(){
   const {owner,settings}=await request('config',{});

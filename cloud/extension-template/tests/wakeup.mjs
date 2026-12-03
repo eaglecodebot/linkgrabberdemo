@@ -40,3 +40,72 @@ test('main-plan discovery reports only scoped counts and never treats a button a
   assert.equal(reports[0].sourceUrl,'');assert.equal(reports[0].count,1);assert.equal(reports[0].visibleCount,1);assert.equal(reports[0].nonce,'token');
   assert.equal(calls,2);assert.equal(sent.some(msg=>msg.type==='BIND_FRAME'),false);
 });
+test('Trial waits for dismissal before resolving current, restored, or upcoming controls', async () => {
+  for (const phase of ['waiting', 'observing']) {
+    const window = {addEventListener() {}};
+    window.top = window;
+    window.parent = window;
+    const current = {id: 'next', before: [{id: 'dismiss-chat-tooltip'}]};
+    const next = {id: 'career', before: current.before};
+    const task = {runId: 'trial', index: 2, phase, step: current, next,
+      preconditions: [{id: 'other'}], prepareNext: phase === 'observing', pending: {token: 'prior'}};
+    const events = [];
+    let prepared = false, finish;
+    const resolved = new Promise(resolve => { finish = resolve; });
+    const context = vm.createContext({window,
+      document: {readyState: 'interactive', documentElement: {}, addEventListener() {}},
+      location: {href: 'https://private.example/'}, MutationObserver: class {observe() {} disconnect() {}},
+      PrivateWorkflow: {
+        postcondition() { return true; },
+        resolve(step) { events.push(step.id); return {element: null}; }
+      },
+      chrome: {runtime: {
+        onMessage: {addListener() {}},
+        async sendMessage(message) {
+          if (message.type === 'PULL') {
+            if (!prepared) return {active: true, runId: task.runId, index: task.index, task};
+            finish();
+            return {active: false};
+          }
+          if (message.type === 'PREPARE_BEFORE') {
+            events.push(message.token ? 'prepare-upcoming' : 'prepare-current');
+            prepared = events.length === 2;
+            return {ready: prepared};
+          }
+        }
+      }},
+      setTimeout: (fn, ms) => setTimeout(fn, Math.min(ms, 5)), clearTimeout});
+    vm.runInContext(source, context);
+    await resolved;
+    assert.deepEqual(events, phase === 'waiting'
+      ? ['prepare-current', 'prepare-current', 'other']
+      : ['prepare-upcoming', 'prepare-upcoming', 'career']);
+  }
+});
+test('a tooltip that reopens using the same button can be dismissed again', () => {
+  const window = {addEventListener() {}};
+  window.top = window;
+  window.parent = window;
+  const button = {getBoundingClientRect: () => ({x: 1, y: 2, width: 3, height: 4})};
+  let listener, shown = true, clicks = 0;
+  vm.runInNewContext(source, {
+    window, document: {readyState: 'interactive', addEventListener() {}}, location: {href: 'https://private.example/'},
+    chrome: {runtime: {sendMessage: () => Promise.resolve({active: false}), onMessage: {addListener(fn) {listener = fn;}}}},
+    PrivateWorkflow: {
+      resolve: () => shown ? {element: button} : {missing: true},
+      scrollIntoView() {}, proxy: el => el, unobstructed: () => true, pointFor: () => ({x: 2, y: 3}),
+      perform() { clicks++; shown = false; }
+    }
+  });
+  const request = {type: 'DISMISS_CAPTURED', runId: 'trial', index: 1, step: {id: 'dismiss-chat-tooltip'}, settleMilliseconds: 0};
+  function dismiss(commit) {
+    let response;
+    listener({...request, commit}, {}, result => { response = result; });
+    return response;
+  }
+  assert.equal(dismiss(dismiss().token).clicked, true);
+  assert.equal(dismiss().absent, true);
+  shown = true;
+  assert.equal(dismiss(dismiss().token).clicked, true);
+  assert.equal(clicks, 2);
+});

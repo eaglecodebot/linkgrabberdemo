@@ -1,3 +1,41 @@
+VERIFICATION - LINK GRABBER WEB v6.7.0 / EXTENSION v1.12.0
+3 December 2026 (IST)
+
+CURRENT RUN: 139 automated tests pass, no failures or skips.
+- npm test: 72 API/repository/logic/VM-adapter tests.
+- npm run test:workflow: 67 workflow/checkpoint/wakeup/card-input tests.
+
+New coverage:
+- Encrypted per-user profile persistence, masked reads, exact country/postal text,
+  own-user isolation even during admin history selection, concurrent edit/clear
+  guards and Mongo repository compare-and-set contracts.
+- Recognized test-PAN allowlist, encrypted demo-code reuse, changing a PAN needing
+  a new demo code, turning demo mode off removing the code, real-code rejection.
+- Extension billing requires its own connection key as well as the capture key;
+  wrong owner/key/revocation rejected. A console capture key alone is insufficient.
+- Personalized ZIP contains managedBilling and billingKey, not saved card values.
+- Shipped background code fetches current profile each Trial, fills saved demo
+  code without manual input, rejects stale profile revisions, unauthorized source
+  messages and local billing overrides. No PAN/code in persistent local state
+  or diagnostics. Run card cleared after Save and on terminal states.
+- Shipped popup DOM/API adapter starts demo Trial without a security-code prompt,
+  prompts and clears a non-demo code, and requests verified payment-frame access.
+- Actual panel handlers send the correct fields, clear sensitive inputs after
+  save and prevent delayed prior-session results refilling a different login.
+- Upstream v1.8.5 card input, payment frame, manual Save recovery, refreshed
+  tooltip preparation and existing checkpoint/wakeup regressions.
+
+VALIDATION LIMITS
+Browser launch failed because /usr/lib/chromium/chromium is absent. Current
+browser end-to-end suites, a native toolbar popup and real installation/permission
+prompts were not executed. DOM checks above use lightweight Node VM/API adapters,
+not a real browser. No production checkout, payment, subscription, cancellation,
+refund or reward redemption was attempted. Repository tests use a Mongo API
+double, not a hosted Atlas database. Users must deploy and test their installation.
+
+HISTORICAL VERIFICATION BELOW (results apply only to their stated releases)
+========================================================================
+
 VERIFICATION - LINK GRABBER WEB v6.6.1 / EXTENSION v1.11.1
 11 November 2026 (IST)
 

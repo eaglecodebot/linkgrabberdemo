@@ -4,12 +4,12 @@
   const E = globalThis.PrivateWorkflow;
   const send = async data => { const r = await chrome.runtime.sendMessage(data); if (r?.error) throw new Error(r.error); return r; };
   const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
-  let enabled = true, looping = false, invalid = false, observer, napTimer, releaseNap, dirty = false, wakeVersion = 0;
+  let enabled = true, looping = false, invalid = false, observer, napTimer, releaseNap, dirty = false, wakeVersion = 0, stopVersion = 0;
   let stability, packet, lastHint = '', lastMutationWake = 0, mutationTimer, lastActionTarget, search, dispatched, navigationObservation, checkoutFailure;
   const discoveryAt = new Map();
   const dismissals = new Map();
   let dismissalToken = 0;
-  function stop() { enabled = false; observer?.disconnect(); observer = null; clearTimeout(mutationTimer); mutationTimer = null; stability = null; search = null; lastActionTarget = null; checkoutFailure = null; if (releaseNap) releaseNap(); }
+  function stop() { if(packet?.task?.values)for(const key of ['cardNumber','cardExpiry','cardSecurity'])delete packet.task.values[key];stopVersion++; enabled = false; observer?.disconnect(); observer = null; clearTimeout(mutationTimer); mutationTimer = null; stability = null; search = null; lastActionTarget = null; checkoutFailure = null; if (releaseNap) releaseNap(); }
   function wake() { if (invalid) return; wakeVersion++; enabled = true; dirty = true; if (releaseNap) releaseNap(); loop(); }
   function monitor() {
     if (observer || document.readyState === 'loading') return;
@@ -22,10 +22,10 @@
     });
     observer.observe(document.documentElement, {subtree: true, childList: true, attributes: true, attributeFilter: ['disabled', 'aria-disabled', 'aria-busy', 'hidden']});
   }
-  function stableDelay(element, key, milliseconds, reveal = false) {
+  function stableDelay(element, key, milliseconds, reveal = false, smooth = false) {
     const now = Date.now();
     if (stability?.element !== element || stability.key !== key) {
-      if (reveal) E.centerOnScreen(element); else E.scrollIntoView(element);
+      if (reveal) E.centerOnScreen(element); else E.scrollIntoView(element, false, smooth);
       stability = {element, key, signature: null, since: now};
     }
     const target = E.proxy(element);
@@ -40,8 +40,15 @@
     if (search?.key !== key) search = {key, at: 0, moves: 0};
     if (Date.now() - search.at < 500 || result.blocked) return false;
     search.at = Date.now();
-    if (result.scrollTarget) { E.scrollIntoView(result.scrollTarget); return true; }
-    return result.missing && E.seek(lastActionTarget, search);
+    if (result.scrollTarget) { E.scrollIntoView(result.scrollTarget, false, task.smoothScroll); return true; }
+    return result.missing && E.seek(lastActionTarget, search, task.smoothScroll);
+  }
+  function perform(step, task, element) {
+    if (step.action === 'type' && step.cardCheckout) {
+      const started = stopVersion;
+      return E.typeGradually(step, task, element, () => enabled && started === stopVersion);
+    }
+    return E.perform(step, task, element);
   }
   async function hint(message) {
     if (!message || !packet?.runId) return;
@@ -53,11 +60,14 @@
     for (const item of packet.discoveries || []) {
       if (Date.now() - (discoveryAt.get(item.key) || 0) < 1000) continue;
       discoveryAt.set(item.key, Date.now());
-      const info = E.inspectFrame(item.prefix, item.css);
+      const info = item.surveyChoice ? E.inspectSurveyChoice(item.prefix, item.surveyChoice) : E.inspectFrame(item.prefix, item.css, item.origin);
       const target = info.count === 1 ? info.elements[0] : null;
-      const sourceUrl = target && item.kind !== 'target' ? new URL(target.getAttribute('src') || 'about:blank', target.ownerDocument.baseURI).href : '';
+      const sourceUrl = target && !['target','card-frame'].includes(item.kind) ? new URL(target.getAttribute('src') || 'about:blank', target.ownerDocument.baseURI).href : '';
       const report = await send({type: 'FRAME_REPORT', runId: packet.runId, key: item.key, nonce: item.nonce, count: info.count, visibleCount: info.visibleCount, ready: info.ready, sourceUrl});
-      if (item.kind !== 'target' && report?.active && target && info.visibleCount === 1) target.contentWindow?.postMessage({kind: 'PWR_BIND_FRAME_V1', runId: packet.runId, nonce: item.nonce}, '*');
+      if (item.kind !== 'target' && report?.active && target && info.visibleCount === 1) {
+        const kind = item.kind === 'card-frame' ? 'PWR_BIND_PAYMENT_FRAME' : 'PWR_BIND_FRAME_V1';
+        target.contentWindow?.postMessage({kind, runId: packet.runId, nonce: item.nonce}, item.origin || '*');
+      }
     }
   }
   async function tick() {
@@ -70,7 +80,15 @@
     monitor(); await discover();
     if (!enabled) return 0;
     const task = packet.task;
-    if (!task) { stability = null; if (packet.reason) await hint(packet.reason); return 900; }
+    if (!task) {
+      stability = null;
+      if (packet.prepareBefore) {
+        const preparation = await send({type: 'PREPARE_BEFORE', ...packet.prepareBefore});
+        if (!preparation?.ready) { await hint(preparation?.message); return 150; }
+      }
+      if (packet.reason) await hint(packet.reason);
+      return 900;
+    }
     const paymentResult = task.step.noRepeat && task.phase !== 'waiting' && task.next?.checkoutGuard
       ? task.next : task.step.action === 'reveal' && task.step.checkoutGuard ? task.step : null;
     if (paymentResult && E.checkoutState(paymentResult).error) {
@@ -81,7 +99,16 @@
       return 200;
     }
     checkoutFailure = null;
-    if (task.phase !== 'waiting') {
+    // An arriving page can hide the next control until its tooltip closes.
+    const observing = task.phase !== 'waiting';
+    let preparation;
+    if (observing ? task.prepareNext : task.step.before?.length) {
+      preparation = await send({type: 'PREPARE_BEFORE', runId: task.runId, index: task.index, token: observing ? task.pending.token : undefined});
+      if (!enabled) return 0;
+      if (!preparation?.ready) { stability = null; await hint(preparation?.message); return 150; }
+      if (preparation.advanced) { stability = null; return 0; }
+    }
+    if (observing) {
       if (task.step.final) return 200;
       let currentDone = E.postcondition(task.step, task);
       if (task.next?.action === 'navigate') {
@@ -106,7 +133,7 @@
       }
       // The next control's stability check also qualifies it for the next
       // action. Keep the same key when OBSERVED advances the saved checkpoint.
-      const remaining = Math.max(stableDelay(result.element, `${task.runId}:${task.index + 1}:${task.next.id}`, Math.max(task.settleMilliseconds, task.next.enabledMilliseconds || 0), task.next.action === 'reveal'), task.settleMilliseconds - (Date.now() - task.pending.at));
+      const remaining = Math.max(stableDelay(result.element, `${task.runId}:${task.index + 1}:${task.next.id}`, Math.max(task.settleMilliseconds, task.next.enabledMilliseconds || 0), task.next.action === 'reveal', task.smoothScroll), task.settleMilliseconds - (Date.now() - task.pending.at));
       if (remaining > 0) return Math.min(150, remaining);
       if (task.phase === 'dispatching' && task.pending.nextPresentBefore && !currentDone) return 600;
       await send({type: 'OBSERVED', runId: task.runId, index: task.index, token: task.pending.token, postcondition: currentDone}); return 0;
@@ -118,18 +145,19 @@
       if (!match.element) { stability = null; const moved = recover(match, task, required); await hint(match.reason || `Waiting for ${required.title}.`); return moved ? 150 : 700; }
       if (!E.postcondition(required, task)) { actionStep = required; repairing = true; break; }
     }
-    let preparation;
-    // Close the captured overlay before finding, scrolling, or stabilizing Next.
-    if (!repairing && task.step.before?.length) {
-      preparation = await send({type: 'PREPARE_BEFORE', runId: task.runId, index: task.index});
-      if (!preparation?.ready) { await hint(preparation?.message); return 150; }
-      if (preparation.advanced) {stability=null;return 0;}
-    }
     const result = E.resolve(actionStep, task), element = result.element;
-    if (!element) { stability = null; const moved = recover(result, task, actionStep); await hint(result.reason); return moved ? 150 : 700; }
+    if (!element) {
+      stability = null;
+      if (actionStep.cardField && result.missing) {
+        await send({type:'CARD_INPUT_UNAVAILABLE', runId:task.runId, index:task.index, readyState:document.readyState});
+        await hint(result.reason);
+        return 800;
+      }
+      const moved = recover(result, task, actionStep); await hint(result.reason); return moved ? 150 : 700;
+    }
     const blocked = E.submitBlock(element);
     if (blocked) { stability = null; await hint(blocked); return 700; }
-    const remaining = stableDelay(element, `${task.runId}:${task.index}:${repairing ? 'repair:' : ''}${actionStep.id}`, Math.max(task.settleMilliseconds, actionStep.enabledMilliseconds || 0), actionStep.action === 'reveal');
+    const remaining = stableDelay(element, `${task.runId}:${task.index}:${repairing ? 'repair:' : ''}${actionStep.id}`, Math.max(task.settleMilliseconds, actionStep.enabledMilliseconds || 0), actionStep.action === 'reveal', task.smoothScroll);
     if (remaining > 0) return Math.min(150, remaining);
     const uncovered = actionStep.action === 'reveal' ? E.revealVisible(element) : E.unobstructed(element);
     if (!uncovered) { recover({scrollTarget: element}, task, actionStep); await hint(preparation?.absent ? `Action ${task.index + 1}: the captured tooltip is absent; ${task.step.title} is still covered or outside view.` : `Action ${task.index + 1}: waiting for the control to be uncovered and in view.`); return 300; }
@@ -140,7 +168,7 @@
     }
     if (repairing) {
       const allowed = await send({type: 'CAN_REPAIR', ...base, stepId: actionStep.id, point: E.pointFor(element)});
-      if (allowed?.allowed) { const current = E.resolve(actionStep, task).element; if (current === element && E.unobstructed(current)) { E.perform(actionStep, task, current); lastActionTarget = current; await sleep(250); } }
+      if (allowed?.allowed) { const current = E.resolve(actionStep, task).element; if (current === element && E.unobstructed(current)) { await perform(actionStep, task, current); lastActionTarget = current; await sleep(250); } }
       stability = null; return 0;
     }
     const claim = await send({type: 'CLAIM', ...base, url: location.href, contextSignature: task.step.transitionRequired ? E.transitionSignature(element) : undefined, nextPresentBefore: Boolean(E.resolve(task.next, task).element), point: E.pointFor(element)});
@@ -149,7 +177,7 @@
     if (!(await send({type: 'CAN_ACT', ...base}))?.allowed) { await send({type: 'ABANDON', ...base}); return 300; }
     try {
       const current = E.resolve(task.step, task).element;
-      if (current !== element || !E.unobstructed(current) || E.perform(task.step, task, current) === false) {
+      if (current !== element || !E.unobstructed(current) || await perform(task.step, task, current) === false) {
         await send({type: 'ABANDON', ...base}); stability = null;
         await hint('The control changed or became disabled before the click; waiting for it to be ready again.'); return 150;
       }
@@ -157,7 +185,10 @@
       dispatched = {runId: task.runId, index: task.index, element: current};
       if (task.step.action !== 'click') { await sleep(250); if (!E.postcondition(task.step, task)) throw new Error(`Action ${task.index + 1} did not keep the expected selection or text.`); }
       await send({type: 'RESULT', ...base, verified: task.step.action !== 'click'});
-    } catch (e) { try { await send({type: 'RESULT', ...base, error: e.message}); } catch {} }
+    } catch (e) {
+      const error = task.step.cardCheckout ? `Action ${task.index + 1}: the checkout did not keep the expected input or selection. Check the field on the page.` : e.message;
+      try { await send({type: 'RESULT', ...base, error}); } catch {}
+    }
     return 0;
   }
   async function nap(delay) {
@@ -181,7 +212,10 @@
     looping = false;
   }
   window.addEventListener('message', event => {
-    if (!enabled || window === window.top || event.source !== window.parent || event.data?.kind !== 'PWR_BIND_FRAME_V1' || typeof event.data.nonce !== 'string') return;
+    if (!enabled || window === window.top || typeof event.data?.nonce !== 'string') return;
+    const payment = event.data.kind === 'PWR_BIND_PAYMENT_FRAME' && event.source === window.top;
+    const normal = event.data.kind === 'PWR_BIND_FRAME_V1' && event.source === window.parent;
+    if (!payment && !normal) return;
     send({type: 'BIND_FRAME', runId: event.data.runId, nonce: event.data.nonce, readyState: document.readyState}).then(r => { if (r?.ok) wake(); }).catch(() => {});
   });
   document.addEventListener('DOMContentLoaded', () => { if (enabled) wake(); }, {once: true});
@@ -190,16 +224,29 @@
     if (message.type === 'WAKE_RUNNER') { wake(); respond({ok: true}); }
     if (message.type === 'STOP_RUNNER') { stop(); respond({ok: true}); }
     if (message.type === 'CHECK_CHILD_POINT') {
-      const info = E.inspectFrame(message.prefix, message.css);
-      if (info.count === 1) E.scrollIntoView(info.elements[0]);
-      respond(E.childPoint(message.prefix, message.css, message.point));
+      const info = E.inspectFrame(message.prefix, message.css, message.paymentOrigin);
+      if (info.count === 1 && !message.paymentOrigin) E.scrollIntoView(info.elements[0]);
+      const result = E.childPoint(message.prefix, message.css, message.point, message.paymentOrigin);
+      if (!result.clear && info.count === 1 && message.paymentOrigin) E.scrollIntoView(info.elements[0], false, true);
+      respond(result);
+    }
+    if (message.type === 'CHECK_PAYMENT_FIELDS') {
+      const approved = enabled && window !== window.top && Array.isArray(message.steps) && message.steps.length === 3 && message.steps.every(step => step.cardField);
+      const ready = approved && message.steps.every(step => {
+        const task = {values:message.values};
+        const el = E.resolve(step, task).element;
+        return el && el.getAttribute('aria-invalid') !== 'true' && E.postcondition(step, task);
+      });
+      respond({ready:Boolean(ready)});
     }
     if (message.type === 'DISMISS_CAPTURED') {
       if (!enabled || document.readyState === 'loading') { respond({ready: false}); return; }
       const step = message.step, result = E.resolve(step, {index: message.index});
       const key = `${message.runId}:${message.index}:${step.id}`;
       if (!result.element) {
-        respond({ready: Boolean(result.missing && !result.blocked), absent: Boolean(result.missing && !result.blocked), message: result.reason}); return;
+        const absent = Boolean(result.missing && !result.blocked);
+        if (absent) dismissals.delete(key);
+        respond({ready: absent, absent, message: result.reason}); return;
       }
       const element = result.element;
       let entry = dismissals.get(key);

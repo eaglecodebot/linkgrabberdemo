@@ -5,26 +5,30 @@ import fs from 'node:fs/promises';
 import vm from 'node:vm';
 import {webcrypto} from 'node:crypto';
 import * as shared from '../shared.js';
-const defaults = JSON.parse(await fs.readFile(new URL('../workflow.json', import.meta.url), 'utf8'));
+const defaults = JSON.parse(await fs.readFile(new URL('./fixtures/upi-workflow.json', import.meta.url), 'utf8'));
+const cardWorkflow = JSON.parse(await fs.readFile(new URL('../workflow.json', import.meta.url), 'utf8'));
 const source = (await fs.readFile(new URL('../background.js', import.meta.url), 'utf8')).replace(/^import .*?;\n/gm, '');
 const event = () => ({listeners: [], addListener(fn) { this.listeners.push(fn); }});
-function harness() {
-  const data = {}, cfg = {...defaults, startUrl: 'https://private.example/start', steps: defaults.steps.map(step => ({...step, context: []}))};
+function harness(workflow = defaults, startUrl = 'https://private.example/start') {
+  const data = {}, session = {}, cfg = {...workflow, startUrl, steps: workflow.steps.map(step => ({...step, context: []}))};
   let chrome, reads = 0, respond = async () => undefined;
+  const browsers = new Map();
   let openTabs = [{id: 7, url: cfg.startUrl, active: true}], updates = [], creations = [];
   const clone = value => structuredClone(value);
   function restart() {
     chrome = {
       runtime: {id: 'test', getManifest: () => ({version: '1.2.0'}), getURL: s => `chrome-extension://test/${s}`, onMessage: event(), onStartup: event(), onInstalled: event()},
-      storage: {local: {get: async key => { reads++; return {[key]: clone(data[key])}; }, set: async values => Object.assign(data, clone(values)), remove: async key => delete data[key], setAccessLevel: async () => {}}},
+      storage: {local: {get: async key => { reads++; return {[key]: clone(data[key])}; }, set: async values => Object.assign(data, clone(values)), remove: async key => delete data[key], setAccessLevel: async () => {}},
+        session: {get: async key => ({[key]: clone(session[key])}), set: async values => Object.assign(session, clone(values)), remove: async keys => {for (const key of [].concat(keys)) delete session[key];}}},
       permissions: {contains: async () => true},
       scripting: {getRegisteredContentScripts: async () => [], registerContentScripts: async () => {}, executeScript: async () => {}},
       tabs: {get: async id => {const t=openTabs.find(t=>t.id===id);if(!t)throw Error('Tab closed');return t;}, query: async q => openTabs.filter(t=>!q.active||t.active), create: async details => {creations.push(clone(details));const tab={id:Math.max(0,...openTabs.map(t=>t.id))+1,...details};openTabs.push(tab);return tab;}, update: async (id, details) => {updates.push({id,...details});}, sendMessage: async (...args) => respond(...args), onRemoved: event()},
       action: {setBadgeText: async () => {}, setBadgeBackgroundColor: async () => {}},
       alarms: {create: async () => {}, clear: async () => {}, onAlarm: event()},
-      webNavigation: Object.fromEntries(['onCommitted', 'onDOMContentLoaded', 'onCompleted', 'onHistoryStateUpdated', 'onReferenceFragmentUpdated', 'onCreatedNavigationTarget'].map(k => [k, event()]))
+      webNavigation: {...Object.fromEntries(['onCommitted', 'onDOMContentLoaded', 'onCompleted', 'onHistoryStateUpdated', 'onReferenceFragmentUpdated', 'onCreatedNavigationTarget'].map(k => [k, event()])),
+        getFrame:async ({frameId})=>browsers.get(frameId), getAllFrames:async()=>[...browsers.values()]}
     };
-    const context = vm.createContext({...shared, grabIsRunning:()=>false, grabStatus:async()=>null, grabSetup:async()=>({owner:{username:'test'},settings:{pagePattern:'https://private.example/'}}), startGrab:async()=>({started:true}), chrome, crypto: webcrypto, Date, URL, fetch: async () => ({json: async () => clone(cfg)})});
+    const context = vm.createContext({...shared, grabIsRunning:()=>false,grabStatus:async()=>null,grabSetup:async()=>({owner:{username:'test'},settings:{pagePattern:'https://private.example/'}}),startGrab:async()=>({started:true}), chrome, crypto: webcrypto, Date, URL, fetch: async () => ({json: async () => clone(cfg)})});
     vm.runInContext(source, context);
   }
   const ui = {id: 'test', url: 'chrome-extension://test/options.html', tab: {id: 99}, frameId: 0};
@@ -32,7 +36,7 @@ function harness() {
   async function send(type, body = {}, sender = ui) { return new Promise(resolve => chrome.runtime.onMessage.listeners[0]({type, ...body}, sender, resolve)); }
   const request = (type, body = {}, sender = page) => send(type, {runId: data.run.id, index: data.run.index, url: cfg.startUrl, ...body}, sender);
   restart();
-  return {data, cfg, page, ui, restart, send, request, responder: fn => {respond=fn;}, setTabs: tabs => {openTabs=tabs;}, updates: () => updates, creations: () => creations, startup: () => chrome.runtime.onStartup.listeners[0](), reads: () => reads};
+  return {data, session, cfg, page, ui, restart, send, request, browsers, responder: fn => {respond=fn;}, setTabs: tabs => {openTabs=tabs;}, updates: () => updates, creations: () => creations, startup: () => chrome.runtime.onStartup.listeners[0](), reads: () => reads};
 }
 function configureStep2(h) {h.cfg.step2StartUrl='https://private.example/subscriptions';h.cfg.step2SecondUrl='https://refund.example/request';}
 test('either workflow button starts a fresh run directly after Stop', async () => {
@@ -334,6 +338,210 @@ test('a reported checkout error stops the current payment observation without en
   assert.ok(!JSON.stringify(h.data.run).includes('PRIVATE_SENTINEL'));
   assert.match((await h.send('RETRY')).error,/final click may already have been sent/);
 });
+const billing = {firstName:'Éva', lastName:'De Silva', country:'India', postalCode:'001 07'};
+const testCard = {cardNumber:'4242 4242 4242 4242', cardExpiry:'12/39', cardSecurity:'078'};
+
+async function cardRun(h, config = {}) {
+  const saved = await h.send('SAVE_SETTINGS', {settings:{trialBilling:billing, ...config}, card:testCard});
+  assert.ok(!saved.error, saved.error);
+  const started = await h.send('START');
+  assert.ok(!started.error, started.error);
+  return started.run;
+}
+function atAction(h, id) {
+  h.data.run.index = h.data.run.config.steps.findIndex(step => step.id === id);
+  h.data.run.phase = 'waiting';
+  h.restart();
+}
+test('Trial checks the captured tooltip on refreshed survey, Career, and checkout pages without adding actions', async () => {
+  const h = harness(cardWorkflow);
+  await cardRun(h);
+  assert.equal(h.data.run.config.steps.length, cardWorkflow.steps.length);
+  for (const id of ['other', 'next', 'career', 'monthly', 'postal']) {
+    atAction(h, id);
+    const index = h.data.run.index;
+    const refreshed = {...h.page, url: `https://private.example/${id}`, documentId: `refresh-${id}`};
+    const packet = await h.request('PULL', {url: refreshed.url, readyState: 'interactive'}, refreshed);
+    assert.equal(packet.task.step.id, id);
+    assert.deepEqual(structuredClone(packet.task.step.before), [cardWorkflow.trialChatTooltip]);
+    const requests = [];
+    h.responder(async (tab, message, destination) => {
+      if (message.type !== 'DISMISS_CAPTURED') return;
+      requests.push(message);
+      assert.equal(tab, 7);
+      assert.equal(destination.documentId, refreshed.documentId);
+      if (message.commit) return {ready: false, clicked: true};
+      return requests.length === 1 ? {canClick: true, token: 'close'} : {ready: true, absent: true};
+    });
+    assert.equal((await h.request('PREPARE_BEFORE', {}, refreshed)).ready, false);
+    assert.equal((await h.request('PREPARE_BEFORE', {}, refreshed)).ready, true);
+    assert.deepEqual(requests.map(request => request.commit ?? null), [null, 'close', null]);
+    assert.ok(requests.every(request => request.index === index));
+    assert.equal(h.data.run.index, index);
+    assert.equal(h.data.run.phase, 'waiting');
+  }
+});
+test('Trial can prepare the next control before observing it in its bound frame', async () => {
+  const h = harness(cardWorkflow);
+  const career = h.cfg.steps.find(step => step.id === 'career');
+  career.context = cardWorkflow.steps.find(step => step.id === 'career').context;
+  await cardRun(h);
+  const index = h.data.run.config.steps.findIndex(step => step.id === 'next');
+  const token = 'previous-action';
+  const child = {...h.page, frameId: 5, documentId: 'career-frame'};
+  const css = career.context[0].css;
+  const key = shared.frameKey(0, [], css);
+  Object.assign(h.data.run, {index, phase: 'observing', pending: {token, at: Date.now(), documentId: h.page.documentId},
+    actors: {0: {documentId: h.page.documentId, parentFrameId: -1}, 5: {documentId: child.documentId, parentFrameId: 0}},
+    frameBindings: {[key]: {frameId: 5, documentId: child.documentId, parentFrameId: 0, prefix: [], css}},
+    frameInventory: {[key]: {count: 1, visibleCount: 1}}});
+  h.restart();
+  const task = (await h.request('PULL', {}, child)).task;
+  assert.equal(task.next.id, 'career');
+  assert.equal(task.prepareNext, true);
+  const messages = [];
+  h.responder(async (_tab, message, destination) => {
+    messages.push([message.type, destination.frameId, message.commit]);
+    if (message.type === 'CHECK_CHILD_POINT') return {clear: destination.frameId === 0};
+    if (destination.frameId === 0) return {ready: true, absent: true};
+    if (message.commit) return {ready: false, clicked: true};
+    return {canClick: true, token: 'career-tooltip', point: {x: 20, y: 30}};
+  });
+  assert.equal((await h.request('PREPARE_BEFORE', {token}, h.page)).ready, false);
+  assert.equal((await h.request('PREPARE_BEFORE', {token: 'stale'}, child)).ready, false);
+  assert.deepEqual(messages, []);
+  assert.equal((await h.request('PREPARE_BEFORE', {token}, child)).ready, false);
+  assert.deepEqual(messages, [
+    ['DISMISS_CAPTURED', 0, undefined],
+    ['DISMISS_CAPTURED', 5, undefined],
+    ['CHECK_CHILD_POINT', 0, undefined],
+    ['DISMISS_CAPTURED', 5, 'career-tooltip']
+  ]);
+  assert.equal(h.data.run.index, index);
+  assert.equal(h.data.run.phase, 'observing');
+});
+test('Trial can dismiss the parent tooltip while the survey frame is still unavailable', async () => {
+  const h = harness(cardWorkflow);
+  const other = h.cfg.steps.find(step => step.id === 'other');
+  other.context = cardWorkflow.steps.find(step => step.id === 'other').context;
+  await cardRun(h);
+  const token = 'open-survey';
+  Object.assign(h.data.run, {phase: 'observing', pending: {token, at: Date.now(), documentId: h.page.documentId}});
+  h.restart();
+  const packet = await h.request('PULL');
+  assert.equal(packet.task, null);
+  assert.equal(packet.passive, false);
+  assert.equal(packet.prepareBefore.token, token);
+  const frames = [];
+  h.responder(async (_tab, message, destination) => {
+    if (message.type !== 'DISMISS_CAPTURED') return;
+    frames.push(destination.frameId);
+    assert.equal(message.index, 1);
+    return {ready: true, absent: true};
+  });
+  assert.equal((await h.request('PREPARE_BEFORE', packet.prepareBefore)).ready, true);
+  assert.deepEqual(frames, [0]);
+  assert.equal(h.data.run.index, 0);
+});
+test('Trial routes Other and Next to a confirmed main-page survey even when an iframe is still bound', async () => {
+  const other = cardWorkflow.steps.find(step => step.id === 'other');
+  const next = cardWorkflow.steps.find(step => step.id === 'next');
+  const css = other.context[0].css;
+  const frameKey = shared.frameKey(0, [], css);
+  const run = {frameInventory: {[frameKey]: {count: 1, visibleCount: 1}},
+    frameBindings: {[frameKey]: {frameId: 5, documentId: 'embedded'}}};
+  const probe = shared.contextPlan(run, other).hops[0];
+  assert.equal(probe.surveyChoice, 'Other');
+  assert.equal(shared.contextPlan(run, next).hops[0].key, probe.key);
+  run.frameInventory[probe.key] = {ready: true, count: 0, visibleCount: 0, probedAt: Date.now()};
+  assert.equal(shared.contextPlan(run, other).frameId, 5);
+  assert.equal(shared.contextPlan(run, next).frameId, 5);
+  run.frameInventory[probe.key] = {ready: true, count: 1, visibleCount: 1, probedAt: Date.now()};
+  const main = shared.contextPlan(run, other);
+  assert.equal(main.frameId, 0);
+  assert.deepEqual(main.step.locators, [{surveyChoice: 'Other', authoritative: true}]);
+  assert.equal(shared.contextPlan(run, next).frameId, 0);
+  assert.deepEqual(shared.contextPlan(run, next).step.requires, ['other']);
+});
+test('card settings preserve exact strings and expose no card values in stored runs, status, or diagnostics', async () => {
+  const h = harness(cardWorkflow);
+  assert.match((await h.send('START')).error, /first name/);
+  const bad = await h.send('SAVE_SETTINGS', {settings:{trialBilling:billing}, card:{...testCard,cardExpiry:'16/39'}});
+  assert.match(bad.error, /expiration/);
+  assert.equal(h.session.trialCard, undefined);
+  await cardRun(h);
+  assert.deepEqual(h.data.settings.trialBilling, billing);
+  assert.deepEqual(h.session.trialCard, testCard);
+  assert.deepEqual(h.data.run.values, billing);
+  assert.equal((await h.send('GET_STATUS')).hasCard,true);
+  for (const result of [h.data, await h.send('GET_STATUS'), await h.send('DIAGNOSTICS')]) {
+    for (const value of Object.values(testCard)) assert.ok(!JSON.stringify(result).includes(JSON.stringify(value)));
+  }
+  assert.equal((await h.request('PULL')).task.smoothScroll,true);
+  assert.deepEqual(Object.entries((await h.request('PULL')).task.values), []);
+  assert.match((await h.send('CLEAR_CARD')).error, /Stop the current run/);
+  await h.send('STOP');
+  assert.equal(h.session.runCard, undefined);
+  assert.equal((await h.send('CLEAR_CARD')).ok,true);
+  assert.equal(h.session.trialCard, undefined);
+});
+test('only the approved top-level checkout receives the card value required for that step', async () => {
+  const h = harness(cardWorkflow);
+  await cardRun(h, {trialCheckoutOrigin:'https://checkout.example', additionalOrigins:['https://unrelated.example']});
+  atAction(h, 'card-number');
+  const sender = {...h.page, url:'https://checkout.example/card', documentId:'checkout-document'};
+  const data = await h.request('PULL',{url:sender.url},sender);
+  assert.deepEqual(Object.entries(data.task.values), [['cardNumber', testCard.cardNumber]]);
+  assert.equal((await h.request('PULL',{url:sender.url},{...sender,frameId:1})).task,null);
+  assert.equal((await h.request('PULL',{url:sender.url},{...sender,tab:{id:99}})).task,null);
+  const wrong = {...sender,url:'https://unrelated.example/card',documentId:'redirected-document'};
+  assert.equal((await h.request('PULL',{url:wrong.url},wrong)).task,null);
+  assert.equal(h.data.run.status,'error');
+  assert.match(h.data.run.message,/outside the HTTPS origin/);
+});
+test('card Save and Start trial each get one checkpoint and preserve their order', async () => {
+  const h = harness(cardWorkflow);
+  await cardRun(h);
+  atAction(h, 'save-card');
+  const save = (await h.request('PULL')).task;
+  assert.equal(save.step.id,'save-card');
+  assert.deepEqual(Object.fromEntries(Object.entries(save.values)), {...billing,...testCard});
+  const {token} = await h.request('CLAIM');
+  assert.ok(token);
+  await h.request('RESULT',{token});
+  const observing = (await h.request('PULL')).task;
+  assert.equal(observing.phase,'observing');
+  assert.equal(observing.next.id,'finish');
+  assert.match(observing.next.waitForHidden[0], /save-card-button/);
+  assert.deepEqual(Object.entries(observing.values), []);
+  assert.equal((await h.request('CLAIM')).allowed,false);
+  await h.request('OBSERVED',{token});
+  const final=(await h.request('CLAIM')).token;
+  assert.ok(final);
+  await h.request('RESULT',{token:final});
+  assert.equal(h.data.run.status,'finished');
+  assert.equal(h.session.runCard,undefined);
+  assert.equal((await h.request('CLAIM')).allowed,false);
+});
+test('a card Save interrupted after dispatch cannot be retried automatically', async () => {
+  const h = harness(cardWorkflow);
+  await cardRun(h);
+  atAction(h, 'save-card');
+  assert.equal((await h.request('CLAIM')).allowed,true);
+  h.data.run.deadlineAt=Date.now()-10;
+  h.restart();
+  await h.request('PULL');
+  assert.equal(h.data.run.status,'error');
+  assert.match((await h.send('RETRY')).error, /may already have been sent/);
+});
+test('the current Cancel & Refund workflow starts independently of any billing profile or session card', async () => {
+  const h = harness(cardWorkflow);
+  configureStep2(h);
+  assert.ok(!(await h.send('START',{workflowNumber:2})).error);
+  assert.equal(h.data.run.config.workflowNumber,2);
+  assert.equal(h.data.run.config.trialBilling, undefined);
+  assert.equal(h.session.runCard,undefined);
+});
 test('only the current action owner can request its configured tooltip preparation', async () => {
   const h=harness();await h.send('START');h.data.run.index=defaults.steps.findIndex(s=>s.id==='next');h.restart();
   assert.equal((await h.request('PREPARE_BEFORE',{}, {...h.page,tab:{id:999}})).ready,false);
@@ -366,4 +574,124 @@ test('diagnostics redact page URLs and entered values even when an error echoes 
   const result = JSON.stringify(shared.redactedDiagnostics(run, '1.2.0'));
   assert.ok(!result.includes(run.config.startUrl)); assert.ok(!result.includes(run.values.pincode));
   assert.ok(!result.includes('startUrl')); assert.ok(!result.includes('allowedOrigins'));
+});
+
+test('the fixed LinkedIn payment frame receives only its current value after binding, and Save checks that exact document', async () => {
+  const h = harness(cardWorkflow, 'https://www.linkedin.com/start');
+  const origin = 'https://payment.www.linkedin.com';
+  h.data.settings = {trialCardFrameOrigin:'https://stale-payment.example'};
+  await cardRun(h, {trialCardFrameOrigin:'https://another-payment.example'});
+  assert.equal(h.data.settings.trialCardFrameOrigin, undefined, 'saving preferences clears the old frame setting');
+  assert.ok(!h.data.run.allowedOrigins.includes('https://another-payment.example'));
+  assert.ok(h.data.run.allowedOrigins.includes(origin));
+  atAction(h, 'card-number');
+  const top = {...h.page, url:'https://www.linkedin.com/checkout', documentId:'checkout-document'};
+  const child = {...h.page, url:origin+'/fields?private=1', documentId:'payment-document', frameId:5};
+  const stranger = {...child, url:'https://other.example/frame', frameId:9, documentId:'other-document'};
+  h.browsers.set(0,{...top, parentFrameId:-1});
+  h.browsers.set(6,{frameId:6,documentId:'wrapper-document',url:'https://www.linkedin.com/card-wrapper',parentFrameId:0});
+  h.browsers.set(5,{...child, parentFrameId:6});
+  h.browsers.set(9,{...stranger, parentFrameId:0});
+  const pull = sender => h.request('PULL',{url:sender.url},sender);
+  const packet = await pull(top);
+  assert.equal(packet.task,null);
+  const hop = packet.discoveries.find(item=>item.kind==='card-frame');
+  assert.equal(hop.origin,origin);
+  const report = {key:hop.key,nonce:hop.nonce,count:1,visibleCount:1,ready:true};
+  await h.request('FRAME_REPORT',report,top);
+  assert.equal((await pull(child)).task,null,'an unbound frame receives no value');
+  assert.equal((await h.request('BIND_FRAME',{nonce:hop.nonce},stranger)).ok,false);
+  h.browsers.set(6,{...h.browsers.get(6),url:'https://other.example/wrapper'});
+  assert.equal((await h.request('BIND_FRAME',{nonce:hop.nonce},child)).ok,false);
+  h.browsers.set(6,{...h.browsers.get(6),url:'https://www.linkedin.com/card-wrapper'});
+  assert.equal((await h.request('BIND_FRAME',{nonce:hop.nonce},child)).ok,true);
+  assert.equal((await pull(stranger)).task,null);
+  assert.equal((await pull(top)).task,null);
+  const task = (await pull(child)).task;
+  assert.deepEqual(Object.entries(task.values),[['cardNumber',testCard.cardNumber]]);
+  assert.equal(task.preconditions.length,0);
+  assert.equal(task.step.cardPanel,false);
+  const messages=[];
+  let fieldsReady=false;
+  h.responder(async (tabId,message,target)=>{
+    messages.push({tabId,message,target});
+    if(message.type==='CHECK_CHILD_POINT') return {clear:true,point:message.point};
+    if(message.type==='CHECK_PAYMENT_FIELDS') return {ready:fieldsReady};
+  });
+  const claim=await h.request('CLAIM',{url:child.url,point:{x:3,y:4}},child);
+  assert.equal(claim.allowed,true);
+  h.browsers.set(5,{...child, url:stranger.url,parentFrameId:0});
+  assert.equal((await h.request('CAN_ACT',{token:claim.token},child)).allowed,false,'recheck after a frame redirect');
+  h.browsers.set(5,{...child,parentFrameId:6});
+  await h.request('RESULT',{token:claim.token,verified:true},child);
+  atAction(h,'save-card');
+  await pull(top);
+  const saveTask=(await pull(top)).task;
+  assert.ok(Object.keys(saveTask.values).every(key=>!(key in testCard)),'parent does not receive cross-origin card data');
+  assert.match((await h.request('CLAIM',{url:top.url},top)).reason,/missing or invalid/);
+  const checks=messages.filter(x=>x.message.type==='CHECK_PAYMENT_FIELDS');
+  assert.equal(checks.length,1);
+  assert.equal(checks[0].target.documentId,child.documentId);
+  assert.equal(checks[0].target.frameId,child.frameId);
+  fieldsReady=true;
+  assert.equal((await h.request('CLAIM',{url:top.url},top)).allowed,true);
+  assert.ok(!JSON.stringify(h.data).includes(testCard.cardNumber));
+  assert.ok(!JSON.stringify(h.data).includes('?private=1'));
+});
+
+test('only real LinkedIn checkout origins request the built-in payment frame permission', () => {
+  const origin = 'https://payment.www.linkedin.com';
+  for (const link of ['https://www.linkedin.com/start','https://linkedin.com/start']) {
+    const config = shared.workflowConfig({...cardWorkflow, startUrl:link, trialCardFrameOrigin:'https://stale-payment.example'});
+    assert.equal(shared.paymentFrameOrigin(config),origin);
+    assert.ok(shared.validateConfig(config).includes(origin));
+    assert.equal(config.trialCardFrameOrigin,undefined);
+  }
+  for (const link of ['http://www.linkedin.com/start','https://www.linkedin.com.example/start','https://private.example/start']) {
+    const config = shared.workflowConfig({...cardWorkflow, startUrl:link, trialCardFrameOrigin:origin});
+    assert.equal(shared.paymentFrameOrigin(config),'');
+  }
+  const cancel = shared.workflowConfig({...cardWorkflow, startUrl:'https://www.linkedin.com/start', step2StartUrl:'https://www.linkedin.com/cancel', step2SecondUrl:'https://www.linkedin.com/refund'},2);
+  assert.ok(!shared.validateConfig(cancel).includes(origin));
+});
+
+test('a missing card input pauses and retries the same action without a frame chooser', async () => {
+  const h=harness(cardWorkflow,'https://www.linkedin.com/start');
+  await cardRun(h);
+  atAction(h,'card-number');
+  const savedId=h.data.run.id, savedIndex=h.data.run.index;
+  h.data.run.stepStartedAt=Date.now()-9000;
+  h.restart();
+  const top={...h.page,url:'https://www.linkedin.com/checkout',documentId:'checkout'};
+  h.browsers.set(0,{...top,parentFrameId:-1});
+  await h.request('CARD_INPUT_UNAVAILABLE',{readyState:'complete'},{...top,tab:{id:123}});
+  assert.equal(h.data.run.status,'running');
+  await h.request('CARD_INPUT_UNAVAILABLE',{readyState:'complete'},top);
+  assert.equal(h.data.run.status,'needs_payment_frame');
+  const status=await h.send('GET_STATUS');
+  assert.equal(status.paymentOrigins,undefined);
+  assert.ok(!(await h.send('RESUME')).error);
+  assert.equal(h.data.run.status,'running');
+  assert.equal(h.data.run.id,savedId);
+  assert.equal(h.data.run.index,savedIndex);
+  assert.equal(shared.paymentFrameOrigin(h.data.run.config),'https://payment.www.linkedin.com');
+});
+
+test('manual Save confirmation goes to the existing final readiness gate without sending Save', async () => {
+  const h=harness(cardWorkflow);
+  await cardRun(h);
+  atAction(h,'card-expiry');
+  h.data.run.stepStartedAt=Date.now()-10000; h.restart();
+  const top={...h.page,url:'https://private.example/checkout',documentId:'checkout'};
+  h.browsers.set(0,{...top,parentFrameId:-1});
+  await h.request('CARD_INPUT_UNAVAILABLE',{},top);
+  assert.equal(h.data.run.status,'needs_payment_frame');
+  assert.match((await h.request('CARD_SAVED_MANUALLY',{},top)).error,/only from the extension/);
+  assert.ok(!(await h.send('CARD_SAVED_MANUALLY')).error);
+  const {task}=await h.request('PULL',{url:top.url},top);
+  assert.equal(task.step.id,'finish');
+  assert.ok(task.step.waitForHidden.includes('button[data-test-save-card-button]'));
+  assert.equal(task.step.noRepeat,true);
+  assert.ok(task.transitionAt > Date.now()-2000);
+  assert.ok(!h.data.run.log.some(entry=>/Action .*Save the card/.test(entry.message)));
 });

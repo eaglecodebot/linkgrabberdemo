@@ -1,4 +1,30 @@
-export const ACTIVE = new Set(['running', 'paused', 'needs_access']);
+export const ACTIVE = new Set(['running', 'paused', 'needs_access', 'needs_payment_frame']);
+export const BILLING_FIELDS = ['firstName', 'lastName', 'country', 'postalCode'];
+export function cardValues(value) {
+  const {cardNumber, cardExpiry, cardSecurity} = value || {};
+  if (![cardNumber, cardExpiry, cardSecurity].every(field => typeof field === 'string') ||
+      !/^[0-9 -]+$/.test(cardNumber) || !/^\d{12,19}$/.test(cardNumber.replace(/[ -]/g, '')) ||
+      !/^(0[1-9]|1[0-2])\/?[0-9]{2}$/.test(cardExpiry) || !/^\d{3,4}$/.test(cardSecurity)) {
+    throw new Error('Enter the card number, expiration in MM/YY, and security code in Settings.');
+  }
+  return {cardNumber, cardExpiry, cardSecurity};
+}
+export function usesCardCheckout(config) {
+  return config.steps?.some(step => step.cardField) || false;
+}
+export function checkoutOrigins(config) {
+  const urls = config.trialCheckoutOrigin ? [config.trialCheckoutOrigin] : [config.startUrl, ...(config.trialAlternateUrls || [])];
+  return [...new Set(urls.map(originOf).filter(origin => origin.startsWith('https://')))];
+}
+const LINKEDIN_CHECKOUT_ORIGINS = new Set(['https://www.linkedin.com','https://linkedin.com']);
+const LINKEDIN_PAYMENT_ORIGIN = 'https://payment.www.linkedin.com';
+export function isLinkedInCheckoutOrigin(url) {
+  try { return LINKEDIN_CHECKOUT_ORIGINS.has(originOf(url)); } catch { return false; }
+}
+export function paymentFrameOrigin(config) {
+  if (!usesCardCheckout(config)) return '';
+  return checkoutOrigins(config).some(isLinkedInCheckoutOrigin) ? LINKEDIN_PAYMENT_ORIGIN : '';
+}
 export function originOf(value) {
   const u = new URL(value);
   if (!['https:', 'http:'].includes(u.protocol) || u.username || u.password) throw new Error('Use an HTTP or HTTPS URL without credentials.');
@@ -21,19 +47,27 @@ export function matchesStartingPage(actual, config) {
 }
 export function workflowConfig(config, number = 1, previousRun = null) {
   if (![1, 2].includes(number)) throw new Error('Choose Step 1 or Step 2.');
-  const {step2StartUrl, step2SecondUrl, step2Steps, trialAlternateUrls = [], ...base} = config;
+  const {step2StartUrl, step2SecondUrl, step2Steps, trialAlternateUrls = [], trialBilling, trialCheckoutOrigin, trialCardFrameOrigin, trialChatTooltip, ...base} = config;
   const previous = previousRun?.config;
   // Reuse only missing URLs from the same workflow. Its action definitions,
   // revision and other settings always come from the current configuration.
   const recover = !config.managedWorkflowUrls && previous && (previous.workflowNumber || 1) === number &&
     (number === 1 ? !base.startUrl : !step2StartUrl && !step2SecondUrl);
-  return number === 1 ? {...base, trialAlternateUrls, workflowNumber: 1, startUrl: base.startUrl || (recover ? previous.startUrl : '')}
-    : {...base, workflowNumber: 2, startUrl: step2StartUrl || (recover ? previous.startUrl : '') || '', secondUrl: step2SecondUrl || (recover ? previous.secondUrl : '') || '', steps: step2Steps || []};
+  if (number === 2) return {...base, workflowNumber: 2, startUrl: step2StartUrl || (recover ? previous.startUrl : '') || '', secondUrl: step2SecondUrl || (recover ? previous.secondUrl : '') || '', steps: step2Steps || []};
+  const steps = trialChatTooltip && Array.isArray(base.steps)
+    ? base.steps.map((step, index) => index === 0 ? step : {...step, before: [trialChatTooltip, ...(step.before || [])]})
+    : base.steps;
+  return {...base, steps, trialAlternateUrls, trialBilling, trialCheckoutOrigin, workflowNumber: 1, startUrl: base.startUrl || (recover ? previous.startUrl : '')};
 }
 export function mergeSettings(defaults, settings) {
-  const merged = {...defaults, ...settings, steps: defaults.steps, step2Steps: defaults.step2Steps};
+  const merged = {...defaults, ...settings, steps: defaults.steps, step2Steps: defaults.step2Steps, trialChatTooltip: defaults.trialChatTooltip};
   const legacy = ['110001', '110002', '110003', '110006', '110011', '110020'];
   if (settings.delhiPincodes?.length === legacy.length && legacy.every(pin => settings.delhiPincodes.map(String).includes(pin))) merged.delhiPincodes = defaults.delhiPincodes;
+  if (usesCardCheckout(defaults)) {
+    const billing = settings.trialBilling || defaults.trialBilling;
+    merged.trialBilling = Object.fromEntries(BILLING_FIELDS.map(key => [key, typeof billing?.[key] === 'string' ? billing[key] : '']));
+    for (const key of ['pincode', 'pincodeMode', 'pincodeSelector', 'delhiPincodes', 'trialCardFrameOrigin']) delete merged[key];
+  }
   return merged;
 }
 export function validateSettings(config) {
@@ -57,6 +91,14 @@ export function validateConfig(config) {
   if (!(config.stepTimeoutSeconds >= 10 && config.stepTimeoutSeconds <= 1800)) throw new Error('Step timeout must be 10–1800 seconds.');
   if (!(config.settleMilliseconds >= 200 && config.settleMilliseconds <= 5000)) throw new Error('Settle time must be 200–5000 milliseconds.');
   if (!Array.isArray(config.steps) || config.steps.length === 0) throw new Error('The workflow has no steps.');
+  if (usesCardCheckout(config)) {
+    const checkout = checkoutOrigins(config);
+    if (!checkout.length) throw new Error('Set an HTTPS checkout origin in Settings to use card checkout.');
+    if (config.trialCheckoutOrigin) origins.push(...checkout.filter(origin => !origins.includes(origin)));
+    const payment = paymentFrameOrigin(config);
+    if (payment && !origins.includes(payment)) origins.push(payment);
+  }
+  if (config.pincodeMode === undefined) return origins;
   if (!['random', 'fixed'].includes(config.pincodeMode)) throw new Error('Choose random or fixed pincode mode.');
   const pins = config.pincodeMode === 'fixed' ? [config.pincode] : config.delhiPincodes;
   if (!Array.isArray(pins) || pins.length === 0 || pins.some(p => !/^110\d{3}$/.test(String(p)))) throw new Error('Enter six-digit Delhi pincodes beginning with 110.');
@@ -65,9 +107,10 @@ export function validateConfig(config) {
 export function newRun(config, tabId, random = crypto.getRandomValues(new Uint32Array(1))[0]) {
   const allowedOrigins = validateConfig(config), now = Date.now();
   const pins = config.pincodeMode === 'fixed' ? [config.pincode] : config.delhiPincodes;
+  const values = usesCardCheckout(config) ? {...config.trialBilling} : pins?.length ? {pincode: String(pins[random % pins.length])} : {};
   return {id: crypto.randomUUID(), status: 'running', tabId, config, allowedOrigins,
     index: 0, phase: 'waiting', startedAt: now, stepStartedAt: now,
-    deadlineAt: now + config.stepTimeoutSeconds * 1000, values: {pincode: String(pins[random % pins.length])},
+    deadlineAt: now + config.stepTimeoutSeconds * 1000, values,
     message: 'Waiting for the configured starting page.', log: []};
 }
 export function logRun(run, message) {
@@ -91,16 +134,31 @@ export function frameKey(parentFrameId, prefix, css) {
 }
 export function contextPlan(run, step) {
   if (!step) return {available: false, hops: []};
+  const origin = step.cardField && run.config ? paymentFrameOrigin(run.config) : '';
+  if (origin) {
+    const key = JSON.stringify(['card-frame', origin]);
+    const hops = [{key, kind:'card-frame', origin, parentFrameId:0, prefix:[], css:'iframe'}];
+    const binding = run.frameBindings?.[key];
+    const inventory = run.frameInventory?.[key];
+    if (binding && inventory?.count === 1 && inventory.visibleCount === 1 && Date.now() - inventory.probedAt < 3000) {
+      return {available:true, frameId:binding.frameId, step:{...step, cardPanel:false, context:[]}, hops};
+    }
+    return {available:false, hops, reason:'Waiting for the LinkedIn payment frame to load.'};
+  }
   let frameId = 0, prefix = [];
   const context = step.context || [], hops = [];
-  // A newly captured plan may be on the main page while an older survey
-  // iframe remains mounted. Probe only the configured stable plan controls.
+  // An action may be on the main page while the embedded page stays mounted.
   if (step.topLevelTarget && context.some(part => part.kind === 'frame')) {
-    const key = JSON.stringify(['target', step.id]);
-    hops.push({key, kind: 'target', parentFrameId: 0, prefix: [], css: step.topLevelTarget});
+    const surveyChoice = step.topLevelTarget.surveyChoice;
+    const key = JSON.stringify(surveyChoice ? ['target', 'survey', surveyChoice] : ['target', step.id]);
+    hops.push({key, kind: 'target', parentFrameId: 0, prefix: [],
+      css: surveyChoice ? undefined : step.topLevelTarget, surveyChoice});
     const inventory = run.frameInventory?.[key];
-    if (!inventory?.ready || Date.now() - inventory.probedAt > 1500) return {available: false, hops, reason: 'Checking whether the plan is on the main page or in the captured frame.'};
-    if (inventory.visibleCount > 0) return {available: true, frameId: 0, step: {...step, context: []}, hops, fallback: true};
+    if (!inventory?.ready || Date.now() - inventory.probedAt > 1500) return {available: false, hops, reason: 'Checking whether the control is on the main page or in the captured frame.'};
+    if (inventory.visibleCount > 0) {
+      const locators = surveyChoice && step.action === 'check' ? [{surveyChoice, authoritative: true}] : step.locators;
+      return {available: true, frameId: 0, step: {...step, context: [], locators}, hops, fallback: true};
+    }
   }
   for (let i = 0; i < context.length; i++) {
     const part = context[i];

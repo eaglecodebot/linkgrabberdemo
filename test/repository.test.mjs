@@ -9,6 +9,7 @@ class Collection {
   async findOne(filter) { return this.rows.find(row => this.matches(row, filter)); }
   async countDocuments(filter) { return this.rows.filter(row=>this.matches(row,filter)).length; }
   async insertOne(row){if(this.rows.some(r=>r._id===row._id)){const e=new Error('duplicate');e.code=11000;throw e;}this.rows.push(structuredClone(row));}
+  async deleteOne(filter){const index=this.rows.findIndex(row=>this.matches(row,filter));if(index<0)return {deletedCount:0};this.rows.splice(index,1);return {deletedCount:1};}
   async deleteMany(filter){this.rows=this.rows.filter(row=>!this.matches(row,filter));}
   async replaceOne(filter,replacement){const index=this.rows.findIndex(row=>this.matches(row,filter));if(index<0)return{matchedCount:0};this.rows[index]=structuredClone(replacement);return{matchedCount:1};}
   async updateOne(filter, update, { upsert = false } = {}) {
@@ -118,4 +119,14 @@ test('Mongo service catalog uses revision checks so simultaneous admin edits can
  await assert.rejects(repo.saveServiceCatalog(old,{revision:2,services:[{name:'Stale'}]}),/another session/);
  await assert.rejects(repo.saveServiceCatalog(null,{revision:1,services:[]}),/another session/);
  assert.equal((await repo.globalServiceCatalog()).value.services.length,2);
+});
+
+test('Mongo billing profiles remain owner-bound and refuse stale overwrites or deletion',async()=>{
+ const billing=new Collection(),repo=new Repository({collection:name=>name==='billing_profiles'?billing:new Collection()});
+ const first={_id:'alice',revision:'first',ciphertext:'encrypted'};await repo.saveBillingProfile(null,first);
+ assert.equal(await repo.billingProfile('bob'),undefined);
+ const next={...first,revision:'next',ciphertext:'updated'};await repo.saveBillingProfile(first,next);
+ await assert.rejects(repo.saveBillingProfile(first,{...first,ciphertext:'stale'}),/another window/);
+ await assert.rejects(repo.clearBillingProfile('alice','first'),/changed/);
+ assert.equal((await repo.billingProfile('alice')).ciphertext,'updated');await repo.clearBillingProfile('alice','next');assert.equal(await repo.billingProfile('alice'),undefined);
 });

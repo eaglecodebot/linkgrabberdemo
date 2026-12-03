@@ -2,7 +2,7 @@ import { exportTitle } from '../src/decode.mjs';
 import { hashToken } from './auth.mjs';
 
 export class Repository {
-  constructor(db) { this.db = db; this.users = db.collection('users'); this.sessions = db.collection('sessions'); this.links = db.collection('links'); this.exports = db.collection('exports'); this.settings = db.collection('settings'); this.captureKeys = db.collection('capture_keys'); this.permanentScripts=db.collection('permanent_scripts'); this.extensionUpdates=db.collection('extension_updates'); }
+  constructor(db) { this.db = db; this.users = db.collection('users'); this.sessions = db.collection('sessions'); this.links = db.collection('links'); this.exports = db.collection('exports'); this.settings = db.collection('settings'); this.captureKeys = db.collection('capture_keys'); this.permanentScripts=db.collection('permanent_scripts'); this.extensionUpdates=db.collection('extension_updates');this.billingProfiles=db.collection('billing_profiles'); }
   async initialize() {
     await this.users.createIndex({ username: 1 }, { unique: true });
     await this.sessions.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 });
@@ -26,6 +26,13 @@ export class Repository {
   async captureKey(hash) { const record=await this.permanentScripts.findOne({keyHash:hash});return record?{ownerId:record._id,authVersion:record.authVersion,scriptVersion:Number(record.scriptVersion)||0,permanent:true}:this.captureKeys.findOne({_id:hash}); }
   permanentScript(ownerId) { return this.permanentScripts.findOne({_id:ownerId}); }
   async upgradePermanentScript(previous,next){await this.permanentScripts.replaceOne({_id:previous._id,revision:previous.revision,authVersion:previous.authVersion},next);return this.permanentScript(previous._id);}
+  billingProfile(ownerId){return this.billingProfiles.findOne({_id:ownerId});}
+  async saveBillingProfile(previous,record){
+    if(!previous){try{await this.billingProfiles.insertOne(record);return;}catch(e){if(e.code!==11000)throw e;}}
+    else{const result=await this.billingProfiles.replaceOne({_id:record._id,revision:previous.revision},record);if(result.matchedCount)return;}
+    const e=new Error('Billing details changed in another window. Reload and try again.');e.status=409;throw e;
+  }
+  async clearBillingProfile(ownerId,revision){const result=await this.billingProfiles.deleteOne({_id:ownerId,revision});if(!result.deletedCount){const e=new Error('Billing details changed. Reload and try again.');e.status=409;throw e;}}
   globalCaptureSettings(){return this.settings.findOne({_id:'global:capture'});}
   saveGlobalCaptureSettings(value){return this.settings.updateOne({_id:'global:capture'},{$set:{value}},{upsert:true});}
   globalServiceCatalog(){return this.settings.findOne({_id:'global:services'});}
