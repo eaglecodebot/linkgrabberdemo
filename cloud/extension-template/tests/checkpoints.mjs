@@ -43,7 +43,7 @@ test('either workflow button starts a fresh run directly after Stop', async () =
   for (const previous of [1,2]) for (const selected of [1,2]) {
     const h=harness();configureStep2(h);await h.send('START',{workflowNumber:previous,tabId:7});
     const oldId=h.data.run.id;h.data.run.index=4;await h.send('STOP');
-    assert.match(h.data.run.message,/Click Trial or Cancel & Refund/);
+    assert.match(h.data.run.message,/Choose Trial, Cancel \(Career\), or Cancel \(Sales\)/);
     assert.ok(!(await h.send('START',{workflowNumber:selected,tabId:7})).error);
     assert.notEqual(h.data.run.id,oldId);assert.equal(h.data.run.index,0);assert.equal(h.data.run.phase,'waiting');
     assert.equal(h.data.run.config.workflowNumber,selected);
@@ -68,7 +68,7 @@ test('URL recovery never borrows another workflow or completes a partially chang
   const missing={...defaults,startUrl:'',step2StartUrl:'',step2SecondUrl:''};
   assert.equal(shared.workflowConfig(missing,1,previous).startUrl,'');
   const partial=shared.workflowConfig({...missing,step2StartUrl:'https://new.example/start'},2,previous);
-  assert.equal(partial.startUrl,'https://new.example/start');assert.equal(partial.secondUrl,'');assert.throws(()=>shared.validateConfig(partial),/both Step 2 URLs/);
+  assert.equal(partial.startUrl,'https://new.example/start');assert.equal(partial.secondUrl,'');assert.throws(()=>shared.validateConfig(partial),/both Cancel & Refund URLs/);
   assert.equal(shared.workflowConfig(missing,2,{config:{workflowNumber:1,startUrl:'https://old.example/trial'}}).startUrl,'');
 });
 test('workflow selection isolates actions/URLs and validates both Step 2 URLs', () => {
@@ -77,8 +77,8 @@ test('workflow selection isolates actions/URLs and validates both Step 2 URLs', 
   assert.equal(one.startUrl,h.cfg.startUrl);assert.equal(one.steps[0].id,'premium');assert.equal(one.secondUrl,undefined);
   assert.equal(two.startUrl,h.cfg.step2StartUrl);assert.equal(two.steps[0].action,'prepare');assert.equal(two.steps[6].action,'navigate');
   assert.ok(shared.validateConfig(two).includes('https://refund.example'));
-  assert.throws(()=>shared.validateConfig({...two,secondUrl:''}),/both Step 2 URLs/);
-  assert.throws(()=>shared.workflowConfig(h.cfg,3),/Step 1 or Step 2/);
+  assert.throws(()=>shared.validateConfig({...two,secondUrl:''}),/both Cancel & Refund URLs/);
+  assert.throws(()=>shared.workflowConfig(h.cfg,4),/Cancel \(Sales\)/);
 });
 test('legacy six-pin defaults expand while private URLs and custom pin lists are preserved', () => {
   const legacy=['110001','110002','110003','110006','110011','110020'];
@@ -92,7 +92,7 @@ test('Step 2 opens URL 1 in the selected existing tab and needs both URLs', asyn
   assert.equal(h.data.run.config.workflowNumber,2);assert.equal(h.data.run.tabId,7);
   assert.deepEqual(h.updates(),[{id:7,url:h.cfg.step2StartUrl,active:true}]);
   const missing=harness();missing.cfg.step2StartUrl='https://private.example/subscriptions';
-  assert.match((await missing.send('START',{workflowNumber:2,tabId:7})).error,/both Step 2 URLs/);assert.equal(missing.data.run,undefined);
+  assert.match((await missing.send('START',{workflowNumber:2,tabId:7})).error,/both Cancel & Refund URLs/);assert.equal(missing.data.run,undefined);
 });
 test('optional Step 2 tooltip preparation advances only on the configured first page', async () => {
   const h=harness();configureStep2(h);await h.send('START',{workflowNumber:2,tabId:7});
@@ -118,6 +118,73 @@ test('Step 2 diagnostics identify the workflow and redact both private URLs', as
   const run=h.data.run;run.message=run.config.startUrl+' '+run.config.secondUrl;
   const diagnostics=shared.redactedDiagnostics(run,'1.6.0');assert.equal(diagnostics.workflowStep,2);
   const encoded=JSON.stringify(diagnostics);assert.ok(!encoded.includes(run.config.startUrl));assert.ok(!encoded.includes(run.config.secondUrl));
+});
+test('Sales and Career use the same saved URLs and permissions with different subscription controls', async () => {
+  const h = harness(cardWorkflow);
+  const settings = {step2StartUrl: 'https://private.example/subscriptions', step2SecondUrl: 'https://refund.example/sales'};
+  const missing = await h.send('START', {workflowNumber: 3});
+  assert.match(missing.error, /both Cancel & Refund URLs/);
+  assert.ok(!(await h.send('SAVE_SETTINGS', {settings})).error);
+  const {run: career} = await h.send('START', {workflowNumber: 2});
+  await h.send('STOP');
+  const {run: sales} = await h.send('START', {workflowNumber: 3});
+  assert.equal(sales.config.startUrl, career.config.startUrl);
+  assert.equal(sales.config.secondUrl, career.config.secondUrl);
+  assert.deepEqual(sales.allowedOrigins, career.allowedOrigins);
+  assert.equal(sales.config.trialBilling, undefined);
+  assert.equal(h.session.runCard, undefined);
+  assert.equal(career.config.steps.find(step => step.id === 'premium-career').locators[0].text, 'Premium Career');
+  assert.equal(sales.config.steps[0].locators[0].text, 'Sales Navigator Core');
+  assert.equal(sales.config.steps.at(-1).id, 'refund-submit');
+  assert.equal(sales.config.steps.at(-1).final, true);
+  assert.deepEqual(h.updates().at(-1), {id: 7, url: settings.step2StartUrl, active: true});
+  assert.deepEqual(h.creations(), []);
+  const start = {...h.page, url: settings.step2StartUrl};
+  const {task} = await h.request('PULL', {url: start.url}, start);
+  assert.equal(task.smoothScroll, true);
+  assert.equal(task.step.id, 'sales-navigator-core');
+  await h.send('STOP');
+  const restarted = await h.send('START', {workflowNumber: 3});
+  assert.equal(restarted.run.config.workflowNumber, 3);
+  assert.notEqual(restarted.run.id, sales.id);
+});
+test('Sales observes both Continue screens, then opens URL 2 once before Submit', async () => {
+  const h = harness(cardWorkflow);
+  configureStep2(h);
+  h.setTabs([{id: 7, active: true, url: h.cfg.step2StartUrl}]);
+  await h.send('START', {workflowNumber: 3});
+  let page = {...h.page, url: h.cfg.step2StartUrl};
+  const request = (type, values = {}) => h.request(type, {url: page.url, ...values}, page);
+  const ids = ['sales-navigator-core', 'cancel-subscription', 'continue-cancel-1', 'continue-cancel-2', 'confirm-cancel'];
+  for (const id of ids) {
+    const {task} = await request('PULL');
+    assert.equal(task.step.id, id);
+    const repeated = id === 'continue-cancel-1';
+    if (repeated) assert.equal(task.step.transitionRequired, true);
+    const {allowed, token} = await request('CLAIM', {nextPresentBefore: repeated, contextSignature: repeated ? 'first-screen' : undefined});
+    assert.equal(allowed, true);
+    if (repeated) assert.equal((await request('OBSERVED', {token})).ok, false);
+    assert.equal((await request('RESULT', {token})).ok, true);
+    assert.equal((await request('OBSERVED', {token, postcondition: repeated})).ok, true);
+  }
+  assert.equal(h.updates().some(update => update.url === h.cfg.step2SecondUrl), false);
+  assert.equal((await request('PULL')).task.step.id, 'open-second-url');
+  assert.equal((await request('NAVIGATE')).ok, true);
+  assert.equal((await request('NAVIGATE')).ok, false);
+  assert.equal((await request('PULL')).task, null);
+  page = {...page, url: h.cfg.step2SecondUrl, documentId: 'refund-page'};
+  const {task} = await request('PULL');
+  assert.equal(task.next.id, 'refund-submit');
+  assert.equal(task.smoothScroll, true);
+  await request('OBSERVED', {token: task.pending.token});
+  const {allowed, token} = await request('CLAIM');
+  assert.equal(allowed, true);
+  assert.equal((await request('RESULT', {token})).ok, true);
+  assert.equal(h.data.run.status, 'finished');
+  assert.equal((await request('CLAIM')).allowed, false);
+  assert.deepEqual(h.updates().filter(update => update.url === h.cfg.step2SecondUrl), [
+    {id: 7, url: h.cfg.step2SecondUrl, active: true}
+  ]);
 });
 test('Start attaches to the selected matching document without navigating or creating a tab', async () => {
   const h=harness();h.setTabs([{id:7,url:h.cfg.startUrl,active:false},{id:8,url:h.cfg.startUrl,active:true}]);

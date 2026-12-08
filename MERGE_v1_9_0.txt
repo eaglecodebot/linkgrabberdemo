@@ -1,0 +1,26 @@
+PRIVATE WORKFLOW v1.9.0 MERGE - LINK GRABBER WEB v6.8.0
+Source: Private_Workflow_Extension_v1_9_0(1).zip
+Combined extension: 1.13.0
+8 December 2026 (IST)
+
+engine.js and workflow.json retain the incoming v1.9.0 bytes. content.js differs
+only by the existing Stop cleanup of held card task values. shared.js adds the
+existing managedWorkflowUrls guards to both Trial and shared-cancel URL recovery.
+The v1.9.0 background routing, names, smooth Sales scrolling and no-repeat logic
+are merged with managed URLs, personal billing, card cleanup and Grab Links.
+
+Popup retains the new Sales and renamed Career controls plus middle Grab Links,
+colored status, managed demo/one-run security handling and profile revision checks.
+Options display all three workflows, keep URLs/admin-only alternates managed,
+and direct billing edits to the signed-in web panel. No new admin URL fields.
+New upstream checkpoint, restart-button and cancellation browser tests included.
+
+Required host access now includes only the fixed supported LinkedIn payment
+origin plus each personal ZIP's configured websites/owner checkout. The popup
+checks current grants before optionally requesting missing access. It never
+silently grants or ignores denied permissions. This covers the first normal
+Trial start with declared access; Chrome retains install/update approval rules.
+
+Package versions updated, no dependency tree or environment changes. Existing
+billing collection/key and permanent capture connections remain valid.
+Runtime version change triggers the existing once-per-account update notice.

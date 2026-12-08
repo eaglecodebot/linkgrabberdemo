@@ -1,4 +1,4 @@
-import {billingConnectionKey} from './billing.mjs';
+import {billingConnectionKey,readBilling} from './billing.mjs';
 import JSZip from 'jszip';
 import { readCaptureScript, captureSettings } from './capture.mjs';
 import { hostPattern } from './extension-template/shared.js';
@@ -14,13 +14,14 @@ export async function extensionDownload(repo,user,panelOrigin,secret) {
   if(!settings.configured)throw new Error('The administrator must configure the main webpage before downloading an extension.');
   const release=await extensionRelease(),zip=new JSZip(),urls=await workflowSettings(repo);
   for(const [file,bytes] of release.files)zip.file(file,bytes);
+  const profile=(await readBilling(repo,user,secret)).profile;
   const manifest=structuredClone(release.manifest);
-  manifest.host_permissions=[...new Set([hostPattern(panelOrigin),hostPattern(settings.pagePattern),...WORKFLOW_URL_FIELDS.filter(field=>urls[field]).map(field=>hostPattern(urls[field])),...urls.trialAlternateUrls.map(hostPattern)])];
+  manifest.host_permissions=[...new Set([...(manifest.host_permissions||[]),hostPattern(panelOrigin),hostPattern(settings.pagePattern),...WORKFLOW_URL_FIELDS.filter(field=>urls[field]).map(field=>hostPattern(urls[field])),...urls.trialAlternateUrls.map(hostPattern),...(profile.checkoutOrigin?[hostPattern(profile.checkoutOrigin)]:[])])];
   zip.file('manifest.json',JSON.stringify(manifest,null,2)+'\n');
   zip.file('capture-connection.json',JSON.stringify({version:6,panelOrigin,captureKey,billingKey:billingConnectionKey(user,secret),username:data.owner.username,pagePattern:settings.pagePattern},null,2)+'\n');
   const workflow=JSON.parse(release.files.get('workflow.json').toString());
   zip.file('workflow.json',JSON.stringify({...workflow,...urls,managedWorkflowUrls:true,managedBilling:true},null,2)+'\n');
-  zip.file('CAPTURE_SETUP.txt',`PERSONAL LINK GRABBER EXTENSION v1.12.0
+  zip.file('CAPTURE_SETUP.txt',`PERSONAL LINK GRABBER EXTENSION v1.13.0
 
 Connected account: ${data.owner.username}
 
@@ -29,7 +30,7 @@ Developer mode, choose Load unpacked and select the folder with manifest.json.
 For an update, replace files in the SAME installed folder, press Reload, then
 refresh already-open website tabs. Stop an active workflow before upgrading.
 
-Buttons: Trial | Grab Links | Cancel & Refund.
+Buttons: Trial | Grab Links | Cancel (Career) | Cancel (Sales).
 
 TRIAL DETAILS
 Log in to your Link Grabber web panel and open Your Trial billing details.
@@ -41,7 +42,10 @@ Other profiles ask for a security code in the popup for each new Trial run.
 Edits apply on the next fresh Trial start; no new ZIP is needed for profile edits.
 Clearing the profile blocks a new Trial until you save details again.
 The HTTPS checkout website is pinned in your profile. Review it before saving.
-The browser may ask permission for that website and the LinkedIn payment frame.
+Downloads declare the saved checkout website and fixed LinkedIn payment host
+as required access. With that access granted, Trial starts without requesting
+additional payment-host permission. Chrome controls installation/update
+approvals. Withheld access or a newly configured website can still need consent.
 
 GRAB LINKS
 Uses the admin-configured page and services. It reuses a matching tab or opens
@@ -62,7 +66,10 @@ Reloading an old ZIP cannot restore a revoked connection.
 
 Workflow URLs and Trial alternate pages come from the administrator and refresh
 on workflow start. Saved user details are separate from those shared URLs.
-Grab Links and Cancel & Refund do not require a saved Trial billing profile.
+Grab Links and both cancel workflows do not require a saved Trial billing profile.
+Both cancel buttons share the admin Cancel & Refund URL 1 / URL 2 settings.
+Sales uses the supplied smooth-scroll clicks, opens URL 2 after Confirm cancel,
+and sends its final Submit once. Career retains the final support-link action.
 The console capture script remains available separately in your web panel.
 `);
   const buffer=await zip.generateAsync({type:'nodebuffer',compression:'DEFLATE'});

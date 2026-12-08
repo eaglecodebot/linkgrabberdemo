@@ -46,7 +46,7 @@ try{
   for(const entry of Object.values(zip.files)){if(entry.dir)continue;await writeFile(join(directory,entry.name),await entry.async('nodebuffer'));}
   const connection=JSON.parse(await readFile(join(directory,'capture-connection.json'),'utf8'));
   // This HTTP fixture tests capture/URL navigation, not a payment flow. Card checkout
-  // and managed billing use the real v1.8.5 Node/DOM/message tests.
+  // and managed billing use the real v1.9.0 Node/DOM/message tests.
   const installed=JSON.parse(await readFile(join(directory,'workflow.json'),'utf8')),legacy=JSON.parse(await readFile(new URL('../cloud/extension-template/tests/fixtures/upi-workflow.json',import.meta.url),'utf8'));
   await writeFile(join(directory,'workflow.json'),JSON.stringify({...legacy,...installed,steps:legacy.steps,step2Steps:legacy.step2Steps,managedBilling:false}));
   browser=await puppeteer.launch({executablePath:process.env.CHROME_PATH,headless:true,args:process.env.TEST_NO_SANDBOX==='1'?['--no-sandbox']:[]});
@@ -56,7 +56,7 @@ try{
   let popup;
   const list=()=>[...tabs].filter(([,p])=>!p.isClosed()).map(([id,p])=>({id,url:p.url(),active:id===activeId,status:'complete',windowId:1}));
   globalThis.chrome={
-    runtime:{id,getURL:file=>extensionOrigin+'/'+file,getManifest:()=>({version:'1.12.0'}),onMessage:event(),onStartup:event(),onInstalled:event()},
+    runtime:{id,getURL:file=>extensionOrigin+'/'+file,getManifest:()=>({version:'1.13.0'}),onMessage:event(),onStartup:event(),onInstalled:event()},
     storage:{local:{get:async key=>({[key]:structuredClone(store[key])}),set:async data=>{const changes={};for(const [k,v] of Object.entries(data)){changes[k]={newValue:v};store[k]=structuredClone(v);}if(popup&&!popup.isClosed())await popup.evaluate(changes=>{for(const fn of globalThis.__storageListeners||[])fn(changes,'local');},changes);},remove:async key=>{delete store[key];},setAccessLevel:async()=>{}}},
     permissions:{contains:async({origins})=>origins.every(o=>grants.has(o))},
     action:{setBadgeText:async()=>{},setBadgeBackgroundColor:async()=>{}},alarms:{create:async()=>{},clear:async()=>{},onAlarm:event()},
@@ -88,7 +88,7 @@ try{
   });
   await popup.goto(sourceOrigin+'/extension/popup.html');
   await wait(()=>popup.$eval('#grab-status',n=>n.textContent.includes('alice')),'connected account');
-  assert.deepEqual(await popup.$$eval('.actions .primary:not([hidden])',nodes=>nodes.map(n=>n.textContent)),['Trial','Grab Links','Cancel & Refund']);
+  assert.deepEqual(await popup.$$eval('.actions .primary:not([hidden])',nodes=>nodes.map(n=>n.textContent)),['Trial','Grab Links','Cancel (Career)','Cancel (Sales)']);
   const started=Date.now();await popup.click('#grab-links');await wait(()=>store.grabRun?.status==='done','blank tab navigates and captures');
   assert.equal(website.url(),sourceOrigin+'/perks');assert.equal(updates.length,1);assert.equal((await api('links',auth.token)).total,5);assert.equal(store.grabRun.level,'success');assert(await website.$('#link-grabber-extension-result'));const openAndSaveMs=Date.now()-started;
   await popup.click('#grab-links');await wait(()=>store.grabRun?.status==='error','duplicate capture');assert.match(store.grabRun.message,/Duplicate/);assert.equal(updates.length,1);

@@ -31,7 +31,7 @@ const root=path.resolve(__dirname,'..');
       lastId=runtime.store.run.id;
       await until(()=>popup.evaluate(()=>globalThis.closeRequested),'popup auto-close after fresh start');
       await popup.locator('#stop').click();await popup.locator('#status').filter({hasText:'Stopped'}).waitFor();
-      assert.match(await popup.locator('#message').innerText(),/Click Trial or Cancel & Refund/);
+      assert.match(await popup.locator('#message').innerText(),/Choose Trial, Cancel \(Career\), or Cancel \(Sales\)/);
       assert.equal(await popup.locator('#start').isVisible(),true);assert.equal(await popup.locator('#start2').isVisible(),true);
       assert.equal(await popup.getByRole('button',{name:'Start',exact:true}).count(),0);
     }
@@ -39,7 +39,7 @@ const root=path.resolve(__dirname,'..');
     runtime.store.run.message='Stopped. Press Start for a new run.';runtime.store.run.log.push({at:Date.now(),message:runtime.store.run.message});runtime.store.settings={};
     runtime.config.startUrl='';runtime.config.step2StartUrl='';runtime.config.step2SecondUrl='';runtime.reloadWorker();
     await popup.reload();
-    assert.match(await popup.locator('#message').innerText(),/Click Trial or Cancel & Refund/);
+    assert.match(await popup.locator('#message').innerText(),/Choose Trial, Cancel \(Career\), or Cancel \(Sales\)/);
     assert.ok(!(await popup.locator('#log').textContent()).includes('Press Start'));
     assert.equal(await popup.locator('#start').isDisabled(),false);assert.equal(await popup.locator('#start2').isDisabled(),false);
     await popup.locator('#start').click();await until(()=>runtime.store.run.id!==lastId&&runtime.store.run.status==='running','Trial recovers its last working URL');

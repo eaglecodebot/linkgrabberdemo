@@ -13,7 +13,7 @@
   },
   "stepTimeoutSeconds": 120,
   "settleMilliseconds": 200,
-  "workflowRevision": 20,
+  "workflowRevision": 21,
   "trialChatTooltip": {
     "id": "dismiss-chat-tooltip",
     "title": "Dismiss chat tooltip",
@@ -467,6 +467,79 @@
           "css": "button[data-test-place-order-btn]",
           "authoritative": true
         }
+      ]
+    }
+  ],
+  "salesSteps": [
+    {
+      "id": "sales-navigator-core",
+      "title": "Open the Sales Navigator Core subscription",
+      "action": "click",
+      "context": [],
+      "locators": [
+        {
+          "css": "a[data-test-link-text-cell-link]",
+          "text": "Sales Navigator Core",
+          "authoritative": true
+        }
+      ]
+    },
+    {
+      "id": "cancel-subscription",
+      "title": "Cancel subscription",
+      "action": "click",
+      "context": [],
+      "locators": [
+        {"css": "a[data-test-cancel_subscription_premium-btn]", "text": "Cancel subscription"}
+      ]
+    },
+    {
+      "id": "continue-cancel-1",
+      "title": "Continue to cancel on the first screen",
+      "action": "click",
+      "context": [],
+      "transitionRequired": true,
+      "noRepeat": true,
+      "locators": [
+        {"css": "button", "text": "Continue to cancel"}
+      ]
+    },
+    {
+      "id": "continue-cancel-2",
+      "title": "Continue to cancel on the second screen",
+      "action": "click",
+      "context": [],
+      "noRepeat": true,
+      "locators": [
+        {"css": "button", "text": "Continue to cancel"}
+      ]
+    },
+    {
+      "id": "confirm-cancel",
+      "title": "Confirm cancel",
+      "action": "click",
+      "context": [],
+      "noRepeat": true,
+      "locators": [
+        {"css": "a", "text": "Confirm cancel"}
+      ]
+    },
+    {
+      "id": "open-second-url",
+      "title": "Open the refund URL after Confirm cancel",
+      "action": "navigate",
+      "urlFrom": "secondUrl",
+      "afterPreviousMilliseconds": 1500,
+      "context": []
+    },
+    {
+      "id": "refund-submit",
+      "title": "Submit the Sales refund request",
+      "action": "click",
+      "context": [],
+      "final": true,
+      "locators": [
+        {"css": "button[data-test-refund__next-button]", "text": "Submit", "authoritative": true}
       ]
     }
   ],

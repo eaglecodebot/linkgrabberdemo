@@ -1,5 +1,5 @@
 import {grabSetup,grabStatus,startGrab,grabIsRunning,workflowSetup,billingSetup} from './grabber.js';
-import {ACTIVE, BILLING_FIELDS, cardValues, usesCardCheckout, checkoutOrigins, paymentFrameOrigin, isLinkedInCheckoutOrigin, originOf, hostPattern, sameStartingPage, matchesStartingPage, validateConfig, workflowConfig, mergeSettings, validateSettings, newRun, logRun, advance, contextPlan, redactedDiagnostics} from './shared.js';
+import {ACTIVE, BILLING_FIELDS, WORKFLOW_NAMES, NEW_RUN_HINT, cardValues, usesCardCheckout, checkoutOrigins, paymentFrameOrigin, isLinkedInCheckoutOrigin, originOf, hostPattern, sameStartingPage, matchesStartingPage, validateConfig, workflowConfig, mergeSettings, validateSettings, newRun, logRun, advance, contextPlan, redactedDiagnostics} from './shared.js';
 
 // Serialize state changes. Long DOM waits live in the content script, never here.
 let queue = Promise.resolve();
@@ -292,7 +292,7 @@ async function handle(msg, sender) {
         }else{if(BILLING_FIELDS.some(key=>!cfg.trialBilling?.[key]?.trim()))throw new Error('Enter first name, last name, country, and postal code in Settings.');card=cardValues((await chrome.storage.session.get('trialCard')).trialCard);}
       }
       const origins=validateConfig(cfg);
-      if(!await chrome.permissions.contains({origins:origins.map(hostPattern)}))throw new Error(cfg.managedWorkflowUrls?'The current workflow or billing website needs access. Click the workflow button again to allow its current websites.':'Website access was not granted. Click Trial or Cancel & Refund again and allow access.');
+      if(!await chrome.permissions.contains({origins:origins.map(hostPattern)}))throw new Error(cfg.managedWorkflowUrls?'The current workflow or billing website needs access. Click the workflow button again to allow its current websites.':'Website access was not granted. Click a workflow button again and allow access.');
       let selected;
       if (Number.isInteger(msg.tabId)) { try { selected = await chrome.tabs.get(msg.tabId); } catch {} }
       selected ||= (await chrome.tabs.query({active: true, currentWindow: true}))[0];
@@ -304,7 +304,7 @@ async function handle(msg, sender) {
       await register(origins);
       run = newRun(cfg, tab.id); run.openingStart = !matchesStartingPage(tab.url, cfg);
       if (card) await chrome.storage.session.set({runCard: {runId: run.id, values: card}});
-      await save(logRun(run, `Step ${cfg.workflowNumber} started manually in your existing tab.`));
+      await save(logRun(run, `${WORKFLOW_NAMES[cfg.workflowNumber]} started manually.`));
       if (!matchesStartingPage(tab.url, cfg)) await chrome.tabs.update(tab.id, {url: cfg.startUrl, active: true});
       else {await chrome.tabs.update(tab.id, {active: true}); await inject(tab.id);}
       return {run};
@@ -328,12 +328,15 @@ async function handle(msg, sender) {
         await register(run.allowedOrigins); await save(logRun(run, 'Resumed from the saved step.')); await inject(run.tabId);
       } return {run};
     case 'STOP':
-      if (run && ACTIVE.has(run.status)) { run.status = 'stopped'; await save(logRun(run, 'Stopped. Click Trial or Cancel & Refund to begin a new run.')); }
+      if (run && ACTIVE.has(run.status)) { run.status = 'stopped'; await save(logRun(run, `Stopped. ${NEW_RUN_HINT}`)); }
       return {run};
     case 'RETRY':
       if (run?.status === 'error') {
         const step = run.config.steps[run.index];
-        if ((step.noRepeat || (step.final && step.action === 'click')) && run.phase !== 'waiting') throw new Error('The final click may already have been sent. Check the website; it will not be automatically repeated.');
+        if ((step.noRepeat || (step.final && step.action === 'click')) && run.phase !== 'waiting') {
+          if (run.config.workflowNumber === 3) throw new Error('This click may already have been sent. Check the result on the website.');
+          throw new Error('The final click may already have been sent. Check the website; it will not be automatically repeated.');
+        }
         if (needsRunCard(run) && (await chrome.storage.session.get('runCard')).runCard?.runId !== run.id) throw new Error('Enter the card details in Settings and start a fresh Trial.');
         run.status = 'running'; run.phase = 'waiting'; run.pending = null;
         run.deadlineAt = Date.now() + run.config.stepTimeoutSeconds * 1000;
@@ -433,7 +436,7 @@ async function handle(msg, sender) {
       }
       return {...packet, task: {runId: run.id, index: run.index, phase: run.phase, step: observing ? localCurrent : plan.step,
         next: observing ? plan.step : localNext || null, prepareNext: observing && prepareTrial, pending: run.pending, preconditions,
-        values, pincodeSelector: run.config.pincodeSelector, smoothScroll: usesCardCheckout(run.config),
+        values, pincodeSelector: run.config.pincodeSelector, smoothScroll: usesCardCheckout(run.config) || run.config.workflowNumber === 3,
         transitionAt: observing ? run.pending?.sentAt || run.pending?.at : run.previousActionAt,
         navigationChanged: Boolean((observing ? run.pending?.documentId : run.previousDocumentId) &&
           (sender.documentId !== (observing ? run.pending.documentId : run.previousDocumentId) ||
@@ -546,7 +549,7 @@ async function handle(msg, sender) {
       const url = run.config.secondUrl;
       if (!await chrome.permissions.contains({origins: [hostPattern(url)]})) throw new Error('Access to the second URL is no longer available. Grant website access before continuing.');
       run.phase = 'navigating';run.pending = {token: crypto.randomUUID(), at: Date.now(), navigationUrl: url, documentId: sender.documentId, actionTabId: sender.tab.id, actionFrameId: 0, nextPresentBefore: false};
-      await save(logRun(run, 'Confirm cancel transition observed. Opening Step 2 URL 2 in the same tab.'));
+      await save(logRun(run, 'Confirm cancel transition observed. Opening the refund URL in the same tab.'));
       await chrome.tabs.update(run.tabId, {url, active: true});return {ok: true};
     }
     case 'CHECKOUT_ERROR': {
@@ -676,7 +679,7 @@ async function pauseOnStartup() {
   const run = await readRun();
   if((await config()).managedBilling)await chrome.storage.session.remove('trialCard');
   if (ACTIVE.has(run?.status) && run.config.workflowRevision !== (await config()).workflowRevision) {
-    run.status = 'stopped'; await save(logRun(run, 'Workflow updated. Click Trial or Cancel & Refund to begin a new run.')); return;
+    run.status = 'stopped'; await save(logRun(run, `Workflow updated. ${NEW_RUN_HINT}`)); return;
   }
   if (ACTIVE.has(run?.status)) { run.status = 'paused'; run.remainingMs = run.config.stepTimeoutSeconds * 1000; await save(logRun(run, 'Browser or extension restarted. Press Resume to continue; nothing starts automatically.')); }
 }

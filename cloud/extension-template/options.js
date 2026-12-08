@@ -14,8 +14,13 @@ function fill(config) {
   for (const field of BILLING_FIELDS) $(field).value = config.trialBilling?.[field] ?? '';
   $('trialAlternateUrls').value = (config.trialAlternateUrls || []).join('\n');
   $('additionalOrigins').value = config.additionalOrigins.join('\n');
-  $('steps').replaceChildren(...config.steps.map(s => { const li = document.createElement('li'); li.textContent = s.title; return li; }));
-  $('step2Steps').replaceChildren(...(config.step2Steps || []).map(s => { const li = document.createElement('li'); li.textContent = s.title; return li; }));
+  for (const id of ['steps', 'step2Steps', 'salesSteps']) {
+    $(id).replaceChildren(...(config[id] || []).map(step => {
+      const li = document.createElement('li');
+      li.textContent = step.title;
+      return li;
+    }));
+  }
 }
 async function refresh() {
   const status = await send('GET_STATUS');

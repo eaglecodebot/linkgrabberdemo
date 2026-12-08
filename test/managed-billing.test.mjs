@@ -12,7 +12,7 @@ function harness(demoMode=true){
  let billing={demoMode,trialBilling:{firstName:'First',lastName:'Person',country:'United Kingdom',postalCode:' 001 AB '},trialCheckoutOrigin:origin,card:{cardNumber:'4111111111111111',cardExpiry:'12/30',...(demoMode?{cardSecurity:'737'}:{})}},chrome;
  const ui={id:'test',url:'chrome-extension://test/popup.html'},page={id:'test',url:cfg.startUrl,tab:{id:7},frameId:0,documentId:'doc'};
  function restart(){
-  chrome={runtime:{id:'test',getURL:name=>'chrome-extension://test/'+name,getManifest:()=>({version:'1.12.0'}),onMessage:event(),onInstalled:event(),onStartup:event()},
+  chrome={runtime:{id:'test',getURL:name=>'chrome-extension://test/'+name,getManifest:()=>({version:'1.13.0'}),onMessage:event(),onInstalled:event(),onStartup:event()},
    storage:{local:{get:async key=>({[key]:structuredClone(local[key])}),set:async values=>Object.assign(local,structuredClone(values)),remove:async key=>delete local[key],setAccessLevel:async()=>{}},session:{get:async key=>({[key]:structuredClone(session[key])}),set:async values=>Object.assign(session,structuredClone(values)),remove:async keys=>{for(const key of [].concat(keys))delete session[key];}}},
    permissions:{contains:async()=>true},action:{setBadgeText:async()=>{},setBadgeBackgroundColor:async()=>{}},alarms:{create:async()=>{},clear:async()=>{},onAlarm:event()},
    scripting:{getRegisteredContentScripts:async()=>[],registerContentScripts:async()=>{},unregisterContentScripts:async()=>{},executeScript:async()=>[]},
@@ -49,4 +49,13 @@ test('saved card values are discarded after the Save observation and final-step 
  const run=h.local.run,index=run.config.steps.findIndex(step=>step.id==='save-card');run.index=index;run.phase='observing';run.pending={token:'token',at:Date.now(),documentId:'doc'};h.restart();
  const result=await h.send('OBSERVED',{runId:run.id,index,token:'token',postcondition:true},h.page);assert.equal(result.ok,true);assert.equal(h.local.run.config.steps[h.local.run.index].id,'finish');assert.equal(h.session.runCard,undefined);
  h.local.run.status='paused';h.restart();assert(!(await h.send('RESUME')).error);assert.equal(h.local.run.status,'running');
+});
+test('managed Career and Sales use the shared admin URL pair even when no billing profile is available',async()=>{
+ const h=harness();h.setBilling(new Error('No billing profile configured'));
+ for(const workflowNumber of [2,3]){
+  const result=await h.send('START',{workflowNumber,tabId:7});assert(!result.error,result.error);
+  assert.equal(h.local.run.config.workflowNumber,workflowNumber);assert.equal(h.local.run.config.startUrl,'https://private.example/cancel');assert.equal(h.local.run.config.secondUrl,'https://private.example/refund');
+  assert.equal(h.local.run.config.steps[0].id,workflowNumber===2?'dismiss-tooltip':'sales-navigator-core');assert.equal(h.session.runCard,undefined);await h.send('STOP');
+ }
+ assert.equal(h.calls.length,0);
 });

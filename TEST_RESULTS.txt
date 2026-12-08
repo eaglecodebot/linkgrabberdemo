@@ -1,3 +1,42 @@
+VERIFICATION - LINK GRABBER WEB v6.8.0 / EXTENSION v1.13.0
+8 December 2026 (IST)
+
+CURRENT RUN: 146 automated tests pass, no failures or skips.
+- npm test: 77 API/repository/logic/panel/popup/controller VM-adapter tests.
+- npm run test:workflow: 69 workflow/checkpoint/wakeup/card-input tests.
+
+Current release coverage:
+- New Sales/Career routing and shared admin URLs, distinct subscription controls,
+  smooth-scroll task selection, two Continue checkpoints, one URL 2 navigation,
+  final Submit without replay after refresh/restart, and no card requirement.
+- Both managed cancel workflows start using current shared admin URLs when the
+  billing service/profile is unavailable and make no billing read.
+- Cleared admin URLs cannot be recovered from a previous Career/Sales snapshot.
+- Personal ZIPs retain the fixed payment host and only their owner's saved
+  checkout host; another user's checkout and required all-sites access excluded.
+- Actual popup starts Trial/Grab/Career/Sales without permissions.request when
+  contains confirms granted access. Missing permission still needs consent;
+  denied access never starts Trial. These are API adapters, not native dialogs.
+- Existing encryption, owner/key isolation/revocation, custom sandbox demo-card
+  persistence/autocode, stale edits, card cleanup, dynamic service capture,
+  grouped TXT/Excel histories, admin-only setup, release notices and exports.
+
+STATIC CHECKS
+Incoming engine.js and workflow.json match exactly. content.js differs only by
+Stop cleanup; shared.js adds managed URL recovery guards. Dependency trees are
+unchanged. JavaScript/JSON syntax and release ZIP bytes/integrity checked.
+
+LIMITS
+No usable Chromium binary is installed. test:extension could not launch with
+/usr/bin/chromium; native extension installation, browser permission UI, browser
+end-to-end workflows and the new Sales page layout were not executed here.
+VM/API tests do not prove native approval behavior or live website acceptance.
+No real payment, subscription, cancellation, refund or reward redemption ran.
+Mongo repository contracts are tested using an API double, not hosted Atlas.
+
+HISTORICAL VERIFICATION BELOW (results apply only to their stated releases)
+========================================================================
+
 VERIFICATION - LINK GRABBER WEB v6.7.1 / EXTENSION v1.12.0
 3 December 2026 (IST)
 

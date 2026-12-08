@@ -1,5 +1,7 @@
 export const ACTIVE = new Set(['running', 'paused', 'needs_access', 'needs_payment_frame']);
 export const BILLING_FIELDS = ['firstName', 'lastName', 'country', 'postalCode'];
+export const WORKFLOW_NAMES = {1: 'Trial', 2: 'Cancel (Career)', 3: 'Cancel (Sales)'};
+export const NEW_RUN_HINT = 'Choose Trial, Cancel (Career), or Cancel (Sales) to begin a new run.';
 export function cardValues(value) {
   const {cardNumber, cardExpiry, cardSecurity} = value || {};
   if (![cardNumber, cardExpiry, cardSecurity].every(field => typeof field === 'string') ||
@@ -42,25 +44,27 @@ export function sameStartingPage(actual, expected) {
   } catch { return false; }
 }
 export function matchesStartingPage(actual, config) {
-  const alternates = config.workflowNumber === 2 ? [] : (config.trialAlternateUrls || []);
+  const alternates = [2, 3].includes(config.workflowNumber) ? [] : (config.trialAlternateUrls || []);
   return [config.startUrl, ...alternates].some(url => sameStartingPage(actual, url));
 }
 export function workflowConfig(config, number = 1, previousRun = null) {
-  if (![1, 2].includes(number)) throw new Error('Choose Step 1 or Step 2.');
-  const {step2StartUrl, step2SecondUrl, step2Steps, trialAlternateUrls = [], trialBilling, trialCheckoutOrigin, trialCardFrameOrigin, trialChatTooltip, ...base} = config;
+  if (![1, 2, 3].includes(number)) throw new Error('Choose Trial, Cancel (Career), or Cancel (Sales).');
+  const {step2StartUrl, step2SecondUrl, step2Steps, salesSteps, trialAlternateUrls = [], trialBilling, trialCheckoutOrigin, trialCardFrameOrigin, trialChatTooltip, ...base} = config;
   const previous = previousRun?.config;
-  // Reuse only missing URLs from the same workflow. Its action definitions,
-  // revision and other settings always come from the current configuration.
-  const recover = !config.managedWorkflowUrls && previous && (previous.workflowNumber || 1) === number &&
-    (number === 1 ? !base.startUrl : !step2StartUrl && !step2SecondUrl);
-  if (number === 2) return {...base, workflowNumber: 2, startUrl: step2StartUrl || (recover ? previous.startUrl : '') || '', secondUrl: step2SecondUrl || (recover ? previous.secondUrl : '') || '', steps: step2Steps || []};
+  // Recover URLs from the matching setup. Both cancellation workflows share a URL pair.
+  if (number !== 1) {
+    const recover = !config.managedWorkflowUrls && [2, 3].includes(previous?.workflowNumber) && !step2StartUrl && !step2SecondUrl;
+    return {...base, workflowNumber: number, startUrl: step2StartUrl || (recover ? previous.startUrl : '') || '',
+      secondUrl: step2SecondUrl || (recover ? previous.secondUrl : '') || '', steps: (number === 2 ? step2Steps : salesSteps) || []};
+  }
+  const recover = !config.managedWorkflowUrls && previous && (previous.workflowNumber || 1) === 1 && !base.startUrl;
   const steps = trialChatTooltip && Array.isArray(base.steps)
     ? base.steps.map((step, index) => index === 0 ? step : {...step, before: [trialChatTooltip, ...(step.before || [])]})
     : base.steps;
   return {...base, steps, trialAlternateUrls, trialBilling, trialCheckoutOrigin, workflowNumber: 1, startUrl: base.startUrl || (recover ? previous.startUrl : '')};
 }
 export function mergeSettings(defaults, settings) {
-  const merged = {...defaults, ...settings, steps: defaults.steps, step2Steps: defaults.step2Steps, trialChatTooltip: defaults.trialChatTooltip};
+  const merged = {...defaults, ...settings, steps: defaults.steps, step2Steps: defaults.step2Steps, salesSteps: defaults.salesSteps, trialChatTooltip: defaults.trialChatTooltip};
   const legacy = ['110001', '110002', '110003', '110006', '110011', '110020'];
   if (settings.delhiPincodes?.length === legacy.length && legacy.every(pin => settings.delhiPincodes.map(String).includes(pin))) merged.delhiPincodes = defaults.delhiPincodes;
   if (usesCardCheckout(defaults)) {
@@ -74,20 +78,21 @@ export function validateSettings(config) {
   let configured = false;
   if (config.startUrl || config.trialAlternateUrls?.length) { validateConfig(workflowConfig(config, 1)); configured = true; }
   if (config.step2StartUrl || config.step2SecondUrl) { validateConfig(workflowConfig(config, 2)); configured = true; }
-  if (!configured) throw new Error('Enter the Step 1 URL or both Step 2 URLs before saving.');
+  if (!configured) throw new Error('Enter the Trial URL or both Cancel & Refund URLs before saving.');
 }
 export function validateConfig(config) {
+  const cancel = [2, 3].includes(config.workflowNumber);
+  if (cancel && (!config.startUrl || !config.secondUrl)) throw new Error('Set both Cancel & Refund URLs in Settings or workflow.json first.');
   if (!config.startUrl) throw new Error('Set your starting page in Settings or workflow.json first.');
   originOf(config.startUrl);
-  const alternates = config.workflowNumber === 2 ? [] : (config.trialAlternateUrls ?? []);
+  const alternates = cancel ? [] : (config.trialAlternateUrls ?? []);
   if (!Array.isArray(alternates)) throw new Error('trialAlternateUrls must be an array of full HTTP or HTTPS URLs.');
   for (const url of alternates) {
     if (typeof url !== 'string' || !url.trim()) throw new Error('Each Trial alternate must be a full HTTP or HTTPS URL.');
     originOf(url);
   }
   if (!Array.isArray(config.additionalOrigins)) throw new Error('additionalOrigins must be an array.');
-  if (config.workflowNumber === 2 && !config.secondUrl) throw new Error('Set both Step 2 URLs in Settings or workflow.json first.');
-  const origins = [...new Set([originOf(config.startUrl), ...alternates.map(originOf), ...(config.workflowNumber === 2 ? [originOf(config.secondUrl)] : []), ...config.additionalOrigins.map(originOf)])];
+  const origins = [...new Set([originOf(config.startUrl), ...alternates.map(originOf), ...(cancel ? [originOf(config.secondUrl)] : []), ...config.additionalOrigins.map(originOf)])];
   if (!(config.stepTimeoutSeconds >= 10 && config.stepTimeoutSeconds <= 1800)) throw new Error('Step timeout must be 10–1800 seconds.');
   if (!(config.settleMilliseconds >= 200 && config.settleMilliseconds <= 5000)) throw new Error('Settle time must be 200–5000 milliseconds.');
   if (!Array.isArray(config.steps) || config.steps.length === 0) throw new Error('The workflow has no steps.');

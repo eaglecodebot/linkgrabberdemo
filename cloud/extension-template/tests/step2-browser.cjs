@@ -51,7 +51,7 @@ const page=body=>`<!doctype html><html><meta charset="utf-8"><style>body{font:16
   for(const name of ['dismiss-tooltip','career-selected','cancel-open','continue-1','continue-2','confirm-click','cancel-confirmed','refund-submit','support-opened'])assert.equal(events.filter(e=>e.name===name).length,1,name);
   assert.equal(events.some(e=>e.name.startsWith('WRONG')),false);
   const diagnostics=await options.evaluate(()=>chrome.runtime.sendMessage({type:'DIAGNOSTICS'}));assert.equal(diagnostics.diagnostics.workflowStep,2);assert.ok(!JSON.stringify(diagnostics).includes(url1));assert.ok(!JSON.stringify(diagnostics).includes(url2));
-  await popup.reload();await popup.locator('#workflowTitle').filter({hasText:'Step 2 workflow'}).waitFor();await popup.screenshot({path:path.join(root,'..','qa-step2-popup.png')});await options.screenshot({path:path.join(root,'..','qa-step2-settings.png'),fullPage:true});
+  await popup.reload();await popup.locator('#workflowTitle').filter({hasText:'Cancel (Career)'}).waitFor();await popup.screenshot({path:path.join(root,'..','qa-step2-popup.png')});await options.screenshot({path:path.join(root,'..','qa-step2-settings.png'),fullPage:true});
   console.log('PASS: actual settings + Step 2 button, unique subscription selection, repeated Continue screens, Confirm cancel before URL 2, cross-origin navigation, pause/refresh/worker recovery, same-tab support link, auto-hide and redacted diagnostics');
  }finally{await browser?.close();first.close();second.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

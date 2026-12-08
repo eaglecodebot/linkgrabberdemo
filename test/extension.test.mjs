@@ -39,12 +39,27 @@ test('personalized ZIPs use the signed-in owner and current permanent key; commo
     const a=await f.connection(f.alice.token),b=await f.connection(f.bob.token);
     assert.equal(a.data.username,'alice');assert.equal(b.data.username,'bob');assert.notEqual(a.data.captureKey,b.data.captureKey);assert(first.script.includes(a.data.captureKey));
     assert.equal((await f.api('capture-script',f.alice.token)).script,first.script);
-    const manifest=JSON.parse(await a.zip.file('manifest.json').async('string'));assert.equal(manifest.version,'1.12.0');assert.deepEqual(manifest.host_permissions,['http://127.0.0.1/*','https://source.example/*']);
+    const manifest=JSON.parse(await a.zip.file('manifest.json').async('string'));assert.equal(manifest.version,'1.13.0');assert.deepEqual(manifest.host_permissions,['https://payment.www.linkedin.com/*','http://127.0.0.1/*','https://source.example/*']);
     const popup=await a.zip.file('popup.html').async('string');assert(popup.indexOf('id="start"')<popup.indexOf('id="grab-links"'));assert(popup.indexOf('id="grab-links"')<popup.indexOf('id="start2"'));
     for(const file of ['engine.js','content.js','workflow.json','options.html','grabber.js','grabber-page.js','grabber-decode.js'])assert(a.zip.file(file));
     assert.equal(await a.zip.file('engine.js').async('string'),await b.zip.file('engine.js').async('string'));
     assert(!JSON.stringify(a.data).includes('p@ss'));assert(!JSON.stringify(a.data).includes(b.data.captureKey));assert(!a.zip.file('server.mjs'));
     assert.equal((await f.raw('extension-download')).status,401);
+  }finally{await f.close();}
+});
+test('personal downloads declare payment-frame and owner checkout access before the first Trial start',async()=>{
+  const f=await fixture();try{
+    const profile={firstName:'Demo',lastName:'Person',country:'GB',postalCode:'00001',cardNumber:'1234567890123456',cardExpiry:'12/30',demoMode:true,cardSecurity:'737',revision:null};
+    await f.api('billing',f.alice.token,{...profile,checkoutOrigin:'https://alice-checkout.example'});
+    await f.api('billing',f.bob.token,{...profile,checkoutOrigin:'https://bob-checkout.example'});
+    for(const user of [f.alice,f.bob])await f.api('capture-script/regenerate',user.token,{});
+    for(const [user,own,other] of [[f.alice,'alice','bob'],[f.bob,'bob','alice']]){
+      const {zip}=await f.connection(user.token),manifest=JSON.parse(await zip.file('manifest.json').async('string'));
+      assert(manifest.host_permissions.includes('https://payment.www.linkedin.com/*'));
+      assert(manifest.host_permissions.includes('https://'+own+'-checkout.example/*'));
+      assert(!manifest.host_permissions.includes('https://'+other+'-checkout.example/*'));
+      assert(!manifest.host_permissions.includes('<all_urls>'));
+    }
   }finally{await f.close();}
 });
 test('extension APIs isolate owners, validate the actual page, report missing/duplicate links and use current admin settings',async()=>{
@@ -94,6 +109,10 @@ test('only admins manage workflow URLs and Trial alternates; ZIPs include them a
     assert.equal((await f.api('extension-release',f.alice.token)).release.id,before,'URL changes are data, not an extension-code release');
     const cleared={startUrl:'',step2StartUrl:'',step2SecondUrl:'',trialAlternateUrls:[]};await f.api('workflow-settings',f.admin.token,cleared);assert.deepEqual((await f.api('extension/workflow','',{version:6,captureKey:data.captureKey})).workflowUrls,cleared);
     assert.equal(workflowConfig({...workflow,...cleared},1,{config:{workflowNumber:1,startUrl:urls.startUrl}}).startUrl,'','cleared admin URLs never recover an old local URL');
+    for(const number of [2,3]){
+      const cancel=workflowConfig({...workflow,...cleared},number,{config:{workflowNumber:3,startUrl:urls.step2StartUrl,secondUrl:urls.step2SecondUrl}});
+      assert.equal(cancel.startUrl,'');assert.equal(cancel.secondUrl,'','cleared shared cancel URLs never recover an older run snapshot');
+    }
   }finally{await f.close();}
 });
 

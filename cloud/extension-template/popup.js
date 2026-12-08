@@ -1,24 +1,25 @@
-import {hostPattern, validateConfig, workflowConfig, ACTIVE, BILLING_FIELDS, usesCardCheckout} from './shared.js';
+import {hostPattern, validateConfig, workflowConfig, ACTIVE, BILLING_FIELDS, WORKFLOW_NAMES, NEW_RUN_HINT, usesCardCheckout} from './shared.js';
 const $ = id => document.getElementById(id);
 let snapshot = null,grabSetup=null,grabSetupError='',billingInfo=null,billingError='';
-const stoppedMessage = 'Stopped. Click Trial or Cancel & Refund to begin a new run.';
+const stoppedMessage = `Stopped. ${NEW_RUN_HINT}`;
+const workflowButtons = [['start',1],['start2',2],['startSales',3]];
 const names = {running: 'Running', paused: 'Paused', needs_access: 'Website access needed', needs_payment_frame:'Card fields need attention', stopped: 'Stopped', error: 'Check this action', finished: 'Final click sent'};
 async function send(type, payload = {}) { const result = await chrome.runtime.sendMessage({type, ...payload}); if (result?.error) throw new Error(result.error); return result; }
 function showError(message) { $('error').textContent = message; $('error').hidden = !message; }
 async function render() {
   snapshot = await send('GET_STATUS'); const {run, config} = snapshot;
   $('version').textContent = snapshot.version ? `· v${snapshot.version}` : '';
-  $('workflowTitle').textContent = run && run.status !== 'stopped' ? `Step ${run.config.workflowNumber || 1} workflow` : 'Your workflows';
+  $('workflowTitle').textContent = run && run.status !== 'stopped' ? WORKFLOW_NAMES[run.config.workflowNumber || 1] : 'Your workflows';
   $('status').textContent = run?.status === 'finished' && run.config.steps[run.index].action === 'reveal' ? 'QR code ready' : names[run?.status] || 'Ready';
   const total = run?.config.steps.length || config.steps.length;
   const waitingForNext = run && ['observing', 'dispatching'].includes(run.phase) && !run.config.steps[run.index].final;
-  $('counter').textContent = run ? `${waitingForNext ? 'Waiting for action ' : 'Action '}${Math.min(run.index + (waitingForNext ? 2 : 1), total)} / ${total}` : '2 workflows';
+  $('counter').textContent = run ? `${waitingForNext ? 'Waiting for action ' : 'Action '}${Math.min(run.index + (waitingForNext ? 2 : 1), total)} / ${total}` : '';
   $('progress').max = total; $('progress').value = run?.status === 'finished' ? total : run?.index || 0;
-  $('message').textContent = run?.status === 'stopped' ? stoppedMessage : run?.message || (config.startUrl || config.step2StartUrl ? 'Choose Trial or Cancel & Refund when ready.' : 'Set your private workflow URLs in Settings or workflow.json.');
-  $('start').hidden = ACTIVE.has(run?.status); $('start').disabled = false;
+  $('message').textContent = run?.status === 'stopped' ? stoppedMessage : run?.message || (config.startUrl || config.step2StartUrl ? NEW_RUN_HINT : 'Set your private workflow URLs in Settings or workflow.json.');
+  for(const [id] of workflowButtons){$(id).hidden=ACTIVE.has(run?.status);$(id).disabled=false;}
   const {grabRun}=await send('GET_GRAB_STATUS');
   $('grab-links').hidden=ACTIVE.has(run?.status);$('grab-links').disabled=grabRun?.status==='running';
-  if(grabRun?.status==='running'){$('start').disabled=true;$('start2').disabled=true;}
+  if(grabRun?.status==='running')for(const [id] of workflowButtons)$(id).disabled=true;
   $('grab-status').textContent=grabRun?.message||grabSetupError||(grabSetup?'Saving links to '+grabSetup.owner.username+'.':'Checking capture connection…');
   $('grab-status').dataset.level=grabRun?.level||'info';
   $('start2').hidden = ACTIVE.has(run?.status); $('start2').disabled = grabRun?.status==='running';
@@ -35,36 +36,40 @@ async function render() {
   $('cardSaved').hidden = run?.status !== 'needs_payment_frame';
   const step = run?.config.steps[run.index];
   $('retry').hidden = run?.status !== 'error' || ((step?.noRepeat || (step?.final && step.action === 'click')) && run.phase !== 'waiting');
-  $('log').replaceChildren(...[...(run?.log || [])].reverse().slice(0, 12).map(entry => { const li = document.createElement('li'); const message = entry.message === 'Stopped. Press Start for a new run.' ? stoppedMessage : entry.message === 'Workflow updated. Press Start to use the new captured steps.' ? 'Workflow updated. Click Trial or Cancel & Refund to begin a new run.' : entry.message; li.textContent = `${new Date(entry.at).toLocaleTimeString()} · ${message}`; return li; }));
+  $('log').replaceChildren(...[...(run?.log || [])].reverse().slice(0, 12).map(entry => { const li = document.createElement('li'); const message = entry.message === 'Stopped. Press Start for a new run.' ? stoppedMessage : entry.message === 'Workflow updated. Press Start to use the new captured steps.' ? `Workflow updated. ${NEW_RUN_HINT}` : entry.message; li.textContent = `${new Date(entry.at).toLocaleTimeString()} · ${message}`; return li; }));
 }
 function action(id, fn) { $(id).addEventListener('click', async () => { showError(''); try { await fn(); await render(); } catch (e) { try{await loadBillingInfo();await render();}catch{}showError(e.message); } }); }
+async function ensureWebsiteAccess(origins,message){
+  const access={origins:[...new Set(origins.map(hostPattern))]};
+  if(await chrome.permissions.contains(access))return;
+  if(!await chrome.permissions.request(access))throw new Error(message);
+}
 async function startWorkflow(workflowNumber) {
   const cfg = workflowConfig(snapshot.config, workflowNumber, snapshot.run);
   if(snapshot.config.managedWorkflowUrls&&snapshot.config.workflowConfigError)throw new Error('Cannot load the admin workflow URLs: '+snapshot.config.workflowConfigError);
   if(cfg.managedBilling&&usesCardCheckout(cfg)){if(!billingInfo)throw new Error(billingError||'Save your billing details in your web panel first.');cfg.trialBilling=Object.fromEntries(BILLING_FIELDS.map(key=>[key,billingInfo[key]]));cfg.trialCheckoutOrigin=billingInfo.checkoutOrigin;}
-  if (!cfg.startUrl || (workflowNumber === 2 && !cfg.secondUrl)) throw new Error(`Set ${workflowNumber === 1 ? 'the Trial URL' : 'both Cancel & Refund URLs'} in Settings or workflow.json first.`);
+  if (!cfg.startUrl || ([2,3].includes(workflowNumber) && !cfg.secondUrl)) throw new Error(`Set ${workflowNumber === 1 ? 'the Trial URL' : 'both Cancel & Refund URLs'} in Settings or workflow.json first.`);
   const origins = validateConfig(cfg);
   if (usesCardCheckout(cfg) && !cfg.managedBilling && (!snapshot.hasCard || BILLING_FIELDS.some(key => !cfg.trialBilling?.[key]?.trim()))) {
     throw new Error('Enter your billing and card details in Settings before starting Trial.');
   }
-  if (!await chrome.permissions.request({origins: origins.map(hostPattern)})) throw new Error('Allow website access to run this workflow.');
+  await ensureWebsiteAccess(origins,'Allow website access to run this workflow.');
   const [tab] = await chrome.tabs.query({active: true, currentWindow: true});
   const cardSecurity=cfg.managedBilling&&usesCardCheckout(cfg)&&!billingInfo?.hasSavedTestSecurity?$('trial-security-code').value:undefined;
   if(cfg.managedBilling&&usesCardCheckout(cfg)&&!billingInfo?.hasSavedTestSecurity&&!/^\d{3,4}$/.test(cardSecurity||''))throw new Error('Enter the security code for this Trial run.');
   try{await send('START', {tabId: tab?.id, workflowNumber,...(cardSecurity?{cardSecurity}:{}),...(cfg.managedBilling&&usesCardCheckout(cfg)?{billingRevision:billingInfo.revision}:{})});}finally{$('trial-security-code').value='';}
   window.close();
 }
-action('start', () => startWorkflow(1));
-action('start2', () => startWorkflow(2));
+for(const [id,number] of workflowButtons)action(id,()=>startWorkflow(number));
 action('grab-links',async()=>{
   if(!grabSetup){try{grabSetup=await send('GET_GRAB_SETUP');grabSetupError='';}catch(e){grabSetupError=e.message;throw e;}}
-  if(!await chrome.permissions.request({origins:[hostPattern(grabSetup.settings.pagePattern)]}))throw new Error('Allow website access to grab links.');
+  await ensureWebsiteAccess([grabSetup.settings.pagePattern],'Allow website access to grab links.');
   const [tab]=await chrome.tabs.query({active:true,currentWindow:true});
   await send('GRAB_LINKS',{tabId:tab?.id});window.close();
 });
 for (const [id, type] of [['pause','PAUSE'], ['resume','RESUME'], ['stop','STOP'], ['retry','RETRY']]) action(id, () => send(type));
 action('allow', async () => {
-  if (!await chrome.permissions.request({origins: (snapshot.run.pendingOrigins || [snapshot.run.blockedOrigin]).map(hostPattern)})) throw new Error('Access was not granted.');
+  await ensureWebsiteAccess(snapshot.run.pendingOrigins||[snapshot.run.blockedOrigin],'Access was not granted.');
   await send('ALLOW');
 });
 action('cardSaved', () => send('CARD_SAVED_MANUALLY'));

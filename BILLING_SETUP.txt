@@ -1,4 +1,4 @@
-SAVED USER TRIAL DETAILS - v6.7.1 / EXTENSION v1.12.0
+SAVED USER TRIAL DETAILS - v6.8.0 / EXTENSION v1.13.0
 3 December 2026 (IST)
 
 SET UP
@@ -28,8 +28,11 @@ the extension asks for one per Trial run. Turning demo mode off removes any
 previously stored test security code.
 
 REUSE AND EDIT
-Users already on v1.12.0 do not redownload for this server/panel patch. Users
-on older versions download/reload their personalized v1.12.0 extension once.
+Download/reload your personalized v1.13.0 extension once for this update. Save
+your trusted checkout origin before downloading: it is included in declared
+website access. The fixed LinkedIn payment host is also declared. Once access is
+granted, Trial does not request extra payment-host permission. Browser-controlled
+installation/update approvals and newly added websites can still require consent.
 The next fresh Trial run fetches your current profile. Later field edits need
 no extension download or script regeneration. A saved change in another window
 is protected by a revision check; Reload saved before retrying a stale edit.
@@ -40,7 +43,7 @@ was open, it refreshes the summary and asks you to click Trial again.
 The form shows the card's last four digits, never the full saved PAN or demo
 security code. Leave those inputs blank to retain existing values; Clear saved
 details deletes your profile. Clearing does not delete capture history. Trial
-requires a profile; Grab Links and Cancel & Refund do not. An administrator
+requires a profile; Grab Links and both cancel workflows do not. An administrator
 viewing another user's link history still edits only their OWN billing details.
 
 DATA AND CONNECTIONS

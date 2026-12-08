@@ -5,7 +5,7 @@
     "mongodb": "7.7.0"
   },
   "name": "link-grabber-cloud",
-  "version": "6.7.1",
+  "version": "6.8.0",
   "private": true,
   "type": "module",
   "scripts": {
